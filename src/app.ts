@@ -31,5 +31,8 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
     },
   );
   registerAuthRoutes(app, { database, sessionSecret });
+  app.get("/health", async () => ({
+    status: "ok",
+  }));
   return app;
 }

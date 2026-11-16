@@ -7,7 +7,11 @@
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
     "outDir": "dist",
-    "skipLibCheck": true
+    "rootDir": ".",
+    "skipLibCheck": true,
+    "noEmit": false,
+    "sourceMap": true
   },
-  "include": ["src", "db", "test"]
+  "include": ["src/**/*.ts", "db/**/*.ts", "test/**/*.ts", "tests/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
 }
