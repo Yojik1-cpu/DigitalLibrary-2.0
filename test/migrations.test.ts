@@ -1,31 +1,32 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Pool } from "pg";
 
 import { migrate } from "../db/migrate.js";
+import { createTestDatabase } from "./database.js";
 
-const databaseUrl = process.env.DATABASE_URL;
+const databaseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 
 test(
   "migrations create users on a clean database and are idempotent",
-  { skip: !databaseUrl ? "DATABASE_URL is not set" : false },
+  {
+    skip: !databaseUrl
+      ? "TEST_DATABASE_URL or DATABASE_URL is not set"
+      : false,
+  },
   async () => {
-    const database = new Pool({ connectionString: databaseUrl });
+    const database = await createTestDatabase();
 
     try {
-      await database.query("DROP TABLE IF EXISTS users CASCADE");
-      await database.query("DROP TABLE IF EXISTS schema_migrations");
-
-      await migrate(database);
-      const firstMigrations = await database.query(
+      await migrate(database.pool);
+      const firstMigrations = await database.pool.query(
         "SELECT id FROM schema_migrations ORDER BY id",
       );
-      const firstUsers = await database.query(
+      const firstUsers = await database.pool.query(
         "SELECT column_name FROM information_schema.columns WHERE table_name = 'users' ORDER BY ordinal_position",
       );
 
-      await migrate(database);
-      const secondMigrations = await database.query(
+      await migrate(database.pool);
+      const secondMigrations = await database.pool.query(
         "SELECT id FROM schema_migrations ORDER BY id",
       );
 
@@ -36,7 +37,7 @@ test(
         ["id", "login", "password_hash", "role", "created_at"],
       );
     } finally {
-      await database.end();
+      await database.close();
     }
   },
 );
