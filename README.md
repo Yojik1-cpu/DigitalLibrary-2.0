@@ -1,5 +1,63 @@
 # DigitalLibrary-2.0
 
+## Teammate setup
+
+Prerequisites: Node.js 22 or newer and Docker Desktop. Clone the repository,
+then switch to the integration branch:
+
+```powershell
+git clone https://github.com/Yojik1-cpu/DigitalLibrary-2.0.git
+Set-Location DigitalLibrary-2.0
+git switch feature/integration-foundation
+npm install
+```
+
+Start PostgreSQL and configure the backend connection:
+
+```powershell
+docker compose up -d postgres
+$env:DATABASE_URL = "postgres://digital_library:digital_library@127.0.0.1:5432/digital_library"
+$env:SESSION_SECRET = "local-development-secret"
+npm run migrate
+```
+
+Run the checks and build:
+
+```powershell
+npm test
+npm run typecheck
+npm run frontend:typecheck
+npm run build
+```
+
+For the PostgreSQL-backed migration test, start the isolated database and set
+its connection URL before running the suite:
+
+```powershell
+docker compose up -d postgres-test
+$env:TEST_DATABASE_URL = "postgres://digital_library:digital_library@127.0.0.1:5433/digital_library_test"
+npm test
+```
+
+Start the backend on port 3100 and verify it:
+
+```powershell
+$env:PORT = "3100"
+npm run dev
+```
+
+With the server running, use `http://127.0.0.1:3100/health` for the health
+check and `http://127.0.0.1:3100/login` for the login form. Stop PostgreSQL
+when finished with `docker compose down`.
+
+To view the frontend demonstration shell separately, run `npx serve frontend`
+and open the URL it prints, or open `frontend/index.html` directly.
+
+The backend foundation currently covers the server scaffold, migrations,
+health check, and auth/session flow. Catalog APIs, import, and the complete
+reader are not implemented yet. The migration integration test requires
+`DATABASE_URL` or `TEST_DATABASE_URL`; without one it is reported as skipped.
+
 ## Backend
 
 Install dependencies with `npm ci`. Copy `.env.example` to `.env`, set
