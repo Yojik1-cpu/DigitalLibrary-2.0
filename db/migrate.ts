@@ -5,6 +5,27 @@ import type { Pool } from "pg";
 
 const migrationsDirectory = path.dirname(fileURLToPath(import.meta.url));
 
+export function shouldRunMigrationCli(
+  argv = process.argv,
+  modulePath = fileURLToPath(import.meta.url),
+): boolean {
+  if (argv.includes("--run")) {
+    return true;
+  }
+
+  const resolvedModulePath = path.resolve(modulePath);
+  return argv.slice(1).some((argument) => {
+    try {
+      const candidatePath = argument.startsWith("file:")
+        ? fileURLToPath(argument)
+        : argument;
+      return path.resolve(candidatePath) === resolvedModulePath;
+    } catch {
+      return false;
+    }
+  });
+}
+
 export async function migrate(database: Pool): Promise<void> {
   await database.query(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -47,11 +68,18 @@ export async function migrate(database: Pool): Promise<void> {
   }
 }
 
-if (process.argv[1] && path.resolve(fileURLToPath(import.meta.url)) === path.resolve(process.argv[1])) {
-  import("../src/db.js")
-    .then(({ pool }) => migrate(pool).then(() => pool.end()))
-    .catch(async (error: unknown) => {
-      console.error(error);
-      process.exitCode = 1;
-    });
+async function runMigrationCli(): Promise<void> {
+  const { pool } = await import("../src/db.js");
+  try {
+    await migrate(pool);
+  } finally {
+    await pool.end();
+  }
+}
+
+if (shouldRunMigrationCli()) {
+  runMigrationCli().catch((error: unknown) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
 }

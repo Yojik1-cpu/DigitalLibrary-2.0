@@ -12,7 +12,7 @@
     "start": "node dist/src/server.js",
     "typecheck": "tsc --noEmit",
     "frontend:typecheck": "tsc -p frontend/tsconfig.json --noEmit",
-    "migrate": "tsx db/migrate.ts",
+    "migrate": "tsx db/migrate.ts --run",
     "test": "vitest run tests && tsx --test test/*.test.ts"
   },
   "dependencies": {
