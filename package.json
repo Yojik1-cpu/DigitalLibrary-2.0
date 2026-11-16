@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc",
+    "frontend:typecheck": "tsc -p frontend/tsconfig.json --noEmit",
     "typecheck": "tsc --noEmit",
     "migrate": "tsx db/migrate.ts",
     "test": "tsx --test test/migrations.test.ts"

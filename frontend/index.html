@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Digital Library — a calm place to find and read books." />
+    <title>Digital Library</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="#/catalog" aria-label="Digital Library home">
+          <span class="brand-mark" aria-hidden="true">DL</span>
+          <span>Digital Library</span>
+        </a>
+        <nav class="main-nav" aria-label="Main navigation">
+          <a href="#/catalog" data-route="catalog">Catalog</a>
+          <a href="#/reader" data-route="reader">Reader</a>
+        </nav>
+        <a class="account-link" href="#/login" data-route="login">Sign in</a>
+      </header>
+
+      <main id="app" class="page" aria-live="polite"></main>
+
+      <footer class="footer">
+        <span>Digital Library</span>
+        <span>Frontend shell · backend-ready</span>
+      </footer>
+    </div>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
