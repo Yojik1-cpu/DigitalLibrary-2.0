@@ -4,13 +4,13 @@ import test from "node:test";
 import { migrate } from "../db/migrate.js";
 import { createTestDatabase } from "./database.js";
 
-const databaseUrl = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
+const databaseUrl = process.env.TEST_DATABASE_URL;
 
 test(
   "migrations create users on a clean database and are idempotent",
   {
     skip: !databaseUrl
-      ? "TEST_DATABASE_URL or DATABASE_URL is not set"
+      ? "TEST_DATABASE_URL is not set"
       : false,
   },
   async () => {

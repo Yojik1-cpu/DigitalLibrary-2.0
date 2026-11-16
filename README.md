@@ -19,7 +19,12 @@ docker compose up -d postgres
 $env:DATABASE_URL = "postgres://digital_library:digital_library@127.0.0.1:5432/digital_library"
 $env:SESSION_SECRET = "local-development-secret"
 npm run migrate
+docker compose exec postgres psql -U digital_library -d digital_library -c "\dt"
 ```
+
+The migration command uses `DATABASE_URL`; the verification command inspects
+that same PostgreSQL service, so `schema_migrations` and `users` are visible
+in the database that was actually migrated.
 
 Run the checks and build:
 
@@ -55,8 +60,9 @@ and open the URL it prints, or open `frontend/index.html` directly.
 
 The backend foundation currently covers the server scaffold, migrations,
 health check, and auth/session flow. Catalog APIs, import, and the complete
-reader are not implemented yet. The migration integration test requires
-`DATABASE_URL` or `TEST_DATABASE_URL`; without one it is reported as skipped.
+reader are not implemented yet. The migration integration test requires a
+`TEST_DATABASE_URL` that differs from `DATABASE_URL`; without it the test is
+reported as skipped rather than touching the development database.
 
 ## Backend
 

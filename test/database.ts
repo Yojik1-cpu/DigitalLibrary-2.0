@@ -1,8 +1,27 @@
 import { randomUUID } from "node:crypto";
 import { Client, Pool } from "pg";
 
-const configuredDatabaseUrl =
-  process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
+export function assertSafeTestDatabaseUrls(
+  testDatabaseUrl = process.env.TEST_DATABASE_URL,
+  databaseUrl = process.env.DATABASE_URL,
+): string {
+  if (!testDatabaseUrl) {
+    throw new Error(
+      "TEST_DATABASE_URL must be set; refusing destructive test database setup",
+    );
+  }
+
+  if (
+    databaseUrl &&
+    new URL(testDatabaseUrl).toString() === new URL(databaseUrl).toString()
+  ) {
+    throw new Error(
+      "TEST_DATABASE_URL must differ from DATABASE_URL; refusing destructive test database setup",
+    );
+  }
+
+  return testDatabaseUrl;
+}
 
 function databaseNameFromUrl(databaseUrl: string, databaseName: string): string {
   const url = new URL(databaseUrl);
@@ -20,11 +39,7 @@ export type TestDatabase = {
 };
 
 export async function createTestDatabase(): Promise<TestDatabase> {
-  if (!configuredDatabaseUrl) {
-    throw new Error(
-      "TEST_DATABASE_URL or DATABASE_URL must be set to run PostgreSQL tests",
-    );
-  }
+  const configuredDatabaseUrl = assertSafeTestDatabaseUrls();
 
   const databaseName = `digital_library_test_${process.pid}_${randomUUID().replaceAll("-", "")}`;
   const adminDatabaseUrl = databaseNameFromUrl(configuredDatabaseUrl, "postgres");
