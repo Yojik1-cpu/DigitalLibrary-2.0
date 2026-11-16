@@ -1,0 +1,7 @@
+CREATE TABLE users (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  login TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('reader', 'librarian')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
