@@ -1,0 +1,35 @@
+import { parse as parseQueryString } from "node:querystring";
+import Fastify, { type FastifyInstance } from "fastify";
+import { Pool } from "pg";
+import { registerAuthRoutes, type AuthRouteOptions } from "./routes/auth.js";
+
+export type AppOptions = Partial<AuthRouteOptions> & {
+  logger?: boolean;
+};
+
+export function buildApp(options: AppOptions = {}): FastifyInstance {
+  const database =
+    options.database ??
+    new Pool({
+      connectionString: process.env.DATABASE_URL,
+    });
+  const sessionSecret =
+    options.sessionSecret ??
+    (process.env.SESSION_SECRET ||
+      (process.env.NODE_ENV === "test" ? "test-session-secret" : undefined));
+
+  if (!sessionSecret) {
+    throw new Error("SESSION_SECRET must be set outside tests");
+  }
+
+  const app = Fastify({ logger: options.logger ?? false });
+  app.addContentTypeParser(
+    "application/x-www-form-urlencoded",
+    { parseAs: "string" },
+    (_request, body, done) => {
+      done(null, parseQueryString(body as string));
+    },
+  );
+  registerAuthRoutes(app, { database, sessionSecret });
+  return app;
+}

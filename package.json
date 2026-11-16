@@ -7,9 +7,10 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "migrate": "tsx db/migrate.ts",
-    "test": "tsx --test test/migrations.test.ts"
+    "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {
+    "fastify": "^5.2.1",
     "pg": "^8.13.1"
   },
   "devDependencies": {
