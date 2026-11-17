@@ -2,6 +2,7 @@ import { parse as parseQueryString } from "node:querystring";
 import Fastify, { type FastifyInstance } from "fastify";
 import { Pool } from "pg";
 import { registerAuthRoutes, type AuthRouteOptions } from "./routes/auth.js";
+import { registerCatalogRoutes } from "./routes/catalog.js";
 
 export type AppOptions = Partial<AuthRouteOptions> & {
   logger?: boolean;
@@ -31,6 +32,7 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
     },
   );
   registerAuthRoutes(app, { database, sessionSecret });
+  registerCatalogRoutes(app, { database, sessionSecret });
   app.get("/health", async () => ({
     status: "ok",
   }));
