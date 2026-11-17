@@ -30,7 +30,10 @@ test(
         "SELECT id FROM schema_migrations ORDER BY id",
       );
 
-      assert.deepEqual(firstMigrations.rows, [{ id: "001_users" }]);
+      assert.deepEqual(firstMigrations.rows, [
+        { id: "001_users" },
+        { id: "002_books" },
+      ]);
       assert.deepEqual(secondMigrations.rows, firstMigrations.rows);
       assert.deepEqual(
         firstUsers.rows.map(({ column_name }) => column_name),
