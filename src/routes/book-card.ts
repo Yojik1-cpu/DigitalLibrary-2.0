@@ -1,0 +1,144 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import type { FastifyInstance, FastifyReply } from "fastify";
+import type { Queryable } from "../auth.js";
+import { isHttpError, requireUser } from "../http/access.js";
+import { escapeHtml } from "../views.js";
+
+export type BookCardRouteOptions = {
+  database: Queryable;
+  sessionSecret: string;
+};
+
+type BookRow = {
+  id: string;
+  title: string;
+  author: string | null;
+  year: number | null;
+  description: string | null;
+  tags: string[] | null;
+};
+
+type TocRow = {
+  section_id: string;
+  title: string;
+  anchor: string | null;
+};
+
+const templatePath = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../views/card.html",
+);
+
+function filled(value: string | null): string | null {
+  return value && /\S/.test(value) ? value : null;
+}
+
+function paragraph(className: string, value: string | null): string {
+  const text = filled(value);
+  return text ? `<p class="${className}">${escapeHtml(text)}</p>` : "";
+}
+
+function tagsMarkup(tags: readonly string[] | null): string {
+  const visible = (tags ?? []).filter((tag) => /\S/.test(tag));
+  if (visible.length === 0) {
+    return "";
+  }
+  return `<ul class="tags">${visible.map((tag) => `<li>${escapeHtml(tag)}</li>`).join("")}</ul>`;
+}
+
+function contentsMarkup(entries: readonly TocRow[]): string {
+  if (entries.length === 0) {
+    return "";
+  }
+  const items = entries.map((entry) => {
+    const anchor = filled(entry.anchor);
+    const position = anchor
+      ? ` <span class="anchor">${escapeHtml(anchor)}</span>`
+      : "";
+    return `<li data-section-id="${escapeHtml(entry.section_id)}">${escapeHtml(entry.title)}${position}</li>`;
+  });
+  return `<section class="contents"><h2>Contents</h2><ol>${items.join("")}</ol></section>`;
+}
+
+function readingLinks(bookId: string, sectionId: string | null): string {
+  const start = escapeHtml(
+    sectionId
+      ? `/reader/${bookId}?sectionId=${sectionId}&offset=0`
+      : `/reader/${bookId}?offset=0`,
+  );
+  const resume = escapeHtml(`/reader/${bookId}?entry=continue`);
+  return `<p><a href="${start}">Read from the beginning</a> <a href="${resume}">Continue reading</a></p>`;
+}
+
+function cardMarkup(
+  book: BookRow,
+  sectionId: string | null,
+  contents: readonly TocRow[],
+): string {
+  const year = book.year === null ? "" : `<p class="year">${escapeHtml(String(book.year))}</p>`;
+  return [
+    `<h1>${escapeHtml(book.title)}</h1>`,
+    paragraph("author", book.author),
+    year,
+    paragraph("description", book.description),
+    tagsMarkup(book.tags),
+    readingLinks(book.id, sectionId),
+    contentsMarkup(contents),
+  ].join("");
+}
+
+function notFound(reply: FastifyReply) {
+  return reply.code(404).type("text/html; charset=utf-8").send("<p>Book not found.</p>");
+}
+
+export function registerBookCardRoutes(
+  app: FastifyInstance,
+  options: BookCardRouteOptions,
+): void {
+  app.get<{ Params: { bookId: string } }>("/books/:bookId", async (request, reply) => {
+    const access = await requireUser(request, options);
+    if (isHttpError(access)) {
+      return reply.redirect("/login");
+    }
+
+    const { bookId } = request.params;
+    if (!/^\d+$/.test(bookId)) {
+      return notFound(reply);
+    }
+
+    const books = await options.database.query<BookRow>(
+      `SELECT id, title, author, year, description, tags
+       FROM books
+       WHERE id = $1`,
+      [bookId],
+    );
+    const book = books.rows[0];
+    if (!book) {
+      return notFound(reply);
+    }
+
+    const section = await options.database.query<{ id: string }>(
+      `SELECT id
+       FROM sections
+       WHERE book_id = $1
+       ORDER BY ordinal ASC
+       LIMIT 1`,
+      [bookId],
+    );
+    const contents = await options.database.query<TocRow>(
+      `SELECT section_id, title, anchor
+       FROM toc
+       WHERE book_id = $1
+       ORDER BY ordinal ASC`,
+      [bookId],
+    );
+    const template = await readFile(templatePath, "utf8");
+    reply.type("text/html; charset=utf-8");
+    return template.replace(
+      "{{card}}",
+      cardMarkup(book, section.rows[0]?.id ?? null, contents.rows),
+    );
+  });
+}
