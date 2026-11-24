@@ -8,6 +8,7 @@ import {
   type BookDeleteDatabase,
 } from "./routes/book-delete.js";
 import { registerCatalogRoutes } from "./routes/catalog.js";
+import { registerLibrarianRequestsRoutes } from "./routes/requests-librarian.js";
 import { registerReaderRequestsRoutes } from "./routes/requests-reader.js";
 
 export type AppOptions = Omit<Partial<AuthRouteOptions>, "database"> & {
@@ -42,6 +43,7 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
   registerCatalogRoutes(app, { database, sessionSecret });
   registerBookCardRoutes(app, { database, sessionSecret });
   registerBookDeleteRoutes(app, { database, sessionSecret });
+  registerLibrarianRequestsRoutes(app, { database, sessionSecret });
   registerReaderRequestsRoutes(app, { database, sessionSecret });
   app.get("/health", async () => ({
     status: "ok",
