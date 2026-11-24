@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>My requests</title>
+  </head>
+  <body>
+    <main>
+      <h1>My requests</h1>
+      <p class="error" role="alert">{{error}}</p>
+      <form method="post" action="/my-requests">
+        <input type="hidden" name="_csrf" value="{{csrfToken}}">
+        <label for="message">Request</label>
+        <textarea id="message" name="message" required></textarea>
+        <button type="submit">Submit request</button>
+      </form>
+      <section aria-label="My requests">
+        {{requests}}
+      </section>
+    </main>
+  </body>
+</html>
