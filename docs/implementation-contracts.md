@@ -20,18 +20,21 @@ Digital Library server scaffold.
   environment variables.
 - PostgreSQL migrations create the users table, and authentication exposes
   signed sessions with the user's role.
-- The frontend remains a dependency-free demonstration shell; its contract
-  names EPUB sections rather than page numbers and includes the authenticated
-  user's role.
+- The desktop frontend is served by the Fastify app at `/login`, `/`,
+  `/my-requests`, and `/requests`; shared CSS and JavaScript are served from
+  `/assets/` and copied into the production build.
+- The standalone `frontend/index.html` remains a local-only demonstration
+  shell; product UI routes use server-rendered templates and existing backend
+  behavior.
 
 ## Explicitly out of scope for this stage
 
-Catalog/search APIs, EPUB import and processing, reader backend behavior, and
-production frontend implementation are not included.
+Catalog search, EPUB import and processing, a full EPUB reader, and metadata
+editing are not included.
 
 ## Open decisions
 
 - API versioning, error response shape, and request validation policy.
 - Catalog metadata model and EPUB storage/processing strategy.
-- Frontend framework, hosting, and server/API integration details.
+- Frontend framework and hosting beyond the current Fastify-rendered pages.
 - Production observability, deployment topology, and secret management.

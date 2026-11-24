@@ -2,21 +2,48 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <title>My requests</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>My requests · Digital Library</title>
+    <link rel="stylesheet" href="/assets/library.css">
+    <script src="/assets/library.js" defer></script>
   </head>
   <body>
-    <main>
-      <h1>My requests</h1>
-      <p class="error" role="alert">{{error}}</p>
-      <form method="post" action="/my-requests">
-        <input type="hidden" name="_csrf" value="{{csrfToken}}">
-        <label for="message">Request</label>
-        <textarea id="message" name="message" required></textarea>
-        <button type="submit">Submit request</button>
-      </form>
-      <section aria-label="My requests">
-        {{requests}}
+    <header class="site-header">
+      <div class="topbar">
+        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">DL</span><span>Digital Library</span></a>
+        <nav class="site-navigation" aria-label="Main navigation">{{navigation}}</nav>
+      </div>
+    </header>
+    <main class="page">
+      <section class="page-heading">
+        <div>
+          <p class="eyebrow">Reader space</p>
+          <h1>My book requests</h1>
+          <p class="page-description">Ask the library to add a title to the collection.</p>
+        </div>
       </section>
+      <div class="request-layout">
+        <section class="request-composer" aria-labelledby="request-form-title">
+          <p class="eyebrow">Suggest a title</p>
+          <h2 id="request-form-title">What would you like to read?</h2>
+          <p class="section-description">Tell the librarian what book you are looking for.</p>
+          <p class="form-error" role="alert">{{error}}</p>
+          <form method="post" action="/my-requests" class="request-form">
+            <input type="hidden" name="_csrf" value="{{csrfToken}}">
+            <label for="message">Book or author</label>
+            <textarea id="message" name="message" rows="4" required></textarea>
+            <button class="primary-button" type="submit">Send request</button>
+          </form>
+        </section>
+        <section class="request-history" aria-labelledby="request-history-title">
+          <div class="section-heading">
+            <p class="eyebrow">Your activity</p>
+            <h2 id="request-history-title">Request history</h2>
+          </div>
+          {{requests}}
+        </section>
+      </div>
     </main>
+    <footer class="site-footer"><span>Digital Library</span><span>Read at your own pace.</span></footer>
   </body>
 </html>

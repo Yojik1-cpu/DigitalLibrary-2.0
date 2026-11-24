@@ -2,15 +2,35 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <title>Request moderation</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Request moderation · Digital Library</title>
+    <link rel="stylesheet" href="/assets/library.css">
+    <script src="/assets/library.js" defer></script>
   </head>
   <body>
-    <main>
-      <h1>Pending requests</h1>
-      <p class="error" role="alert">{{error}}</p>
-      <section aria-label="Pending requests">
+    <header class="site-header">
+      <div class="topbar">
+        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">DL</span><span>Digital Library</span></a>
+        <nav class="site-navigation" aria-label="Main navigation">{{navigation}}</nav>
+      </div>
+    </header>
+    <main class="page">
+      <section class="page-heading">
+        <div>
+          <p class="eyebrow">Librarian workspace</p>
+          <h1>Request moderation</h1>
+          <p class="page-description">Review reader suggestions and keep the collection growing.</p>
+        </div>
+      </section>
+      <section class="moderation-section" aria-label="Pending requests">
+        <div class="section-heading">
+          <p class="eyebrow">Needs review</p>
+          <h2>Pending requests</h2>
+        </div>
+        <p class="form-error" role="alert">{{error}}</p>
         {{requests}}
       </section>
     </main>
+    <footer class="site-footer"><span>Digital Library</span><span>Read at your own pace.</span></footer>
   </body>
 </html>

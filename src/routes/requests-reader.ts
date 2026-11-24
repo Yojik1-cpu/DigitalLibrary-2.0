@@ -1,10 +1,12 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { FastifyInstance } from "fastify";
 import type { Queryable } from "../auth.js";
 import { deny, isHttpError, requireRole, requireUser } from "../http/access.js";
 import { csrfTokenForSession, rejectCookieMutation } from "../http/forms.js";
-import { escapeHtml, renderTemplate } from "../views.js";
+import { escapeHtml } from "../views.js";
+import { renderApplicationPage } from "../page.js";
 
 type ReaderRequest = {
   id: string;
@@ -16,6 +18,11 @@ type RequestBody = {
   message?: unknown;
 };
 
+const templatePath = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../views/my-requests.html",
+);
+
 export type ReaderRequestsRouteOptions = {
   database: Queryable;
   sessionSecret: string;
@@ -26,10 +33,10 @@ function requestListMarkup(requests: readonly ReaderRequest[]): string {
     return `<p class="empty">No requests yet.</p>`;
   }
 
-  return `<ul>${requests
+  return `<ul class="request-grid">${requests
     .map(
       (request) =>
-        `<li><strong>${escapeHtml(request.status)}</strong><p>${escapeHtml(request.message)}</p></li>`,
+        `<li><span class="request-status" data-status="${escapeHtml(request.status)}">${escapeHtml(request.status)}</span><p>${escapeHtml(request.message)}</p></li>`,
     )
     .join("")}</ul>`;
 }
@@ -47,18 +54,20 @@ async function requestsPage(
      ORDER BY created_at DESC, id DESC`,
     [authorId],
   );
-  const template = await readFile(
-    path.resolve(process.cwd(), "views/my-requests.html"),
-    "utf8",
-  );
+  const template = await readFile(templatePath, "utf8");
   const populatedTemplate = template.replace(
     "{{requests}}",
     requestListMarkup(result.rows),
   );
-  return renderTemplate(populatedTemplate, {
-    csrfToken: csrfTokenForSession(sessionToken, options.sessionSecret),
-    error: error ?? "",
-  });
+  return renderApplicationPage(
+    populatedTemplate,
+    {
+      csrfToken: csrfTokenForSession(sessionToken, options.sessionSecret),
+      error: error ?? "",
+    },
+    "reader",
+    "my-requests",
+  );
 }
 
 export function registerReaderRequestsRoutes(

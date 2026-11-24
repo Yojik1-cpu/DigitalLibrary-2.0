@@ -52,8 +52,9 @@ npm run dev
 ```
 
 With the server running, use `http://127.0.0.1:3100/health` for the health
-check and `http://127.0.0.1:3100/login` for the login form. Stop PostgreSQL
-when finished with `docker compose down`.
+check and `http://127.0.0.1:3100/login` for the integrated desktop interface.
+After signing in, readers use `/` and `/my-requests`; librarians use `/` and
+`/requests`. Stop PostgreSQL when finished with `docker compose down`.
 
 To view the frontend demonstration shell separately, run `npx serve frontend`
 and open the URL it prints, or open `frontend/index.html` directly.
@@ -80,14 +81,13 @@ database, so test data is not shared between test cases or with development.
 
 Run checks with `npm run typecheck` and `npm test`.
 
-## Frontend shell
+## Frontend
 
-The first UI stage is a dependency-free static shell in `frontend/`. Open
-`frontend/index.html` in a browser to explore the catalog, reader preview, and
-local-only sign-in form. The TypeScript boundary for the future backend
-integration is in `frontend/contracts.ts`; it intentionally defines
-capabilities without assuming HTTP routes or payload details.
+The desktop product pages are server-rendered at the existing application
+routes: `/login`, `/`, `/my-requests`, and `/requests`. Their styles and small
+login/sign-out interactions are served by the same app; no separate frontend
+server is needed. The standalone `frontend/index.html` remains a local-only
+demonstration shell and is not the authenticated product UI.
 
-Run `npm run frontend:typecheck` to type-check the frontend contract. To view
-the shell from a local server, run `npx serve frontend` and open the printed
-URL; opening `frontend/index.html` directly also works.
+Run `npm run frontend:typecheck` to type-check the standalone shell's frontend
+contract.

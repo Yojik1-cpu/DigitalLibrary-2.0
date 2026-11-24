@@ -1,0 +1,146 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { createSessionToken } from "../src/auth.js";
+import { buildApp } from "../src/app.js";
+import { csrfTokenForSession } from "../src/http/forms.js";
+import type { Role, Queryable } from "../src/auth.js";
+
+const sessionSecret = "server-pages-test-secret";
+
+function databaseFor(role: Role, includePendingRequest = false): Queryable {
+  return {
+    async query<Row>(sql: string): Promise<{ rows: Row[]; rowCount: number }> {
+      if (sql.includes("FROM users WHERE id")) {
+        return {
+          rows: [{ id: "42", login: "test-user", role }] as Row[],
+          rowCount: 1,
+        };
+      }
+      if (sql.includes("FROM books")) {
+        return {
+          rows: [
+            {
+              id: "7",
+              title: "A <safe> book",
+              author: "A & B",
+              year: 2020,
+            },
+          ] as Row[],
+          rowCount: 1,
+        };
+      }
+      if (sql.includes("FROM requests") && sql.includes("status = 'pending'")) {
+        return {
+          rows: includePendingRequest
+            ? ([{ id: "18", message: "Please add a mystery novel." }] as Row[])
+            : [],
+          rowCount: includePendingRequest ? 1 : 0,
+        };
+      }
+      return { rows: [], rowCount: 0 };
+    },
+  };
+}
+
+function cookieFor(): string {
+  return `dl_session=${createSessionToken("42", sessionSecret)}`;
+}
+
+test("server pages use integrated styles and role-aware application navigation", async () => {
+  const readerApp = buildApp({
+    database: databaseFor("reader"),
+    sessionSecret,
+  });
+  const librarianApp = buildApp({
+    database: databaseFor("librarian", true),
+    sessionSecret,
+  });
+  const emptyLibrarianApp = buildApp({
+    database: databaseFor("librarian"),
+    sessionSecret,
+  });
+
+  try {
+    const login = await readerApp.inject({ method: "GET", url: "/login" });
+    assert.equal(login.statusCode, 200);
+    assert.match(login.body, /href="\/assets\/library\.css"/);
+    assert.match(login.body, /src="\/assets\/library\.js"/);
+    assert.match(login.body, /data-login-form/);
+
+    const css = await readerApp.inject({
+      method: "GET",
+      url: "/assets/library.css",
+    });
+    const js = await readerApp.inject({
+      method: "GET",
+      url: "/assets/library.js",
+    });
+    assert.equal(css.headers["content-type"], "text/css; charset=utf-8");
+    assert.match(css.body, /\.catalog-grid/);
+    assert.match(css.body, /@media \(min-width: 901px\)/);
+    assert.doesNotMatch(css.body, /@media\s*\(\s*max-width:/);
+    assert.match(js.body, /data-login-form/);
+
+    const readerCookie = cookieFor();
+    const readerCatalog = await readerApp.inject({
+      method: "GET",
+      url: "/",
+      headers: { cookie: readerCookie },
+    });
+    assert.equal(readerCatalog.statusCode, 200);
+    assert.match(readerCatalog.body, /href="\/my-requests"/);
+    assert.doesNotMatch(readerCatalog.body, /data-confirm=/);
+    assert.match(readerCatalog.body, /A &lt;safe&gt; book/);
+    assert.match(readerCatalog.body, /A &amp; B/);
+    assert.match(readerCatalog.body, /aria-current="page"/);
+
+    const myRequests = await readerApp.inject({
+      method: "GET",
+      url: "/my-requests",
+      headers: { cookie: readerCookie },
+    });
+    assert.equal(myRequests.statusCode, 200);
+    assert.match(myRequests.body, /action="\/my-requests"/);
+    assert.match(myRequests.body, /name="_csrf"/);
+    assert.match(myRequests.body, /No requests yet\./);
+
+    const librarianToken = createSessionToken("42", sessionSecret);
+    const librarianCatalog = await librarianApp.inject({
+      method: "GET",
+      url: "/",
+      headers: { cookie: cookieFor() },
+    });
+    assert.equal(librarianCatalog.statusCode, 200);
+    assert.match(librarianCatalog.body, /href="\/requests"/);
+    assert.match(librarianCatalog.body, /data-confirm="Delete this book\?/);
+    assert.match(
+      librarianCatalog.body,
+      new RegExp(
+        `value="${csrfTokenForSession(librarianToken, sessionSecret)}"`,
+      ),
+    );
+
+    const moderation = await librarianApp.inject({
+      method: "GET",
+      url: "/requests",
+      headers: { cookie: cookieFor() },
+    });
+    assert.equal(moderation.statusCode, 200);
+    assert.match(moderation.body, /Accept/);
+    assert.match(moderation.body, /Please add a mystery novel\./);
+    assert.match(moderation.body, /name="_csrf"/);
+
+    const emptyModeration = await emptyLibrarianApp.inject({
+      method: "GET",
+      url: "/requests",
+      headers: { cookie: cookieFor() },
+    });
+    assert.equal(emptyModeration.statusCode, 200);
+    assert.match(emptyModeration.body, /No pending requests\./);
+  } finally {
+    await readerApp.close();
+    await librarianApp.close();
+    await emptyLibrarianApp.close();
+  }
+});

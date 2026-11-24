@@ -8,6 +8,7 @@ import {
   type BookDeleteDatabase,
 } from "./routes/book-delete.js";
 import { registerCatalogRoutes } from "./routes/catalog.js";
+import { registerFrontendAssetRoutes } from "./routes/frontend-assets.js";
 import { registerLibrarianRequestsRoutes } from "./routes/requests-librarian.js";
 import { registerReaderRequestsRoutes } from "./routes/requests-reader.js";
 
@@ -40,6 +41,7 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
     },
   );
   registerAuthRoutes(app, { database, sessionSecret });
+  registerFrontendAssetRoutes(app);
   registerCatalogRoutes(app, { database, sessionSecret });
   registerBookCardRoutes(app, { database, sessionSecret });
   registerBookDeleteRoutes(app, { database, sessionSecret });

@@ -1,10 +1,12 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { FastifyInstance } from "fastify";
 import type { Queryable } from "../auth.js";
 import { deny, isHttpError, requireRole, requireUser } from "../http/access.js";
 import { csrfTokenForSession, rejectCookieMutation } from "../http/forms.js";
-import { escapeHtml, renderTemplate } from "../views.js";
+import { escapeHtml } from "../views.js";
+import { renderApplicationPage } from "../page.js";
 
 type RequestStatus = "pending" | "accepted" | "rejected";
 type RequestDecision = "accept" | "reject";
@@ -17,6 +19,11 @@ type LibrarianRequest = {
 type RequestStatusRow = {
   status: RequestStatus;
 };
+
+const templatePath = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../views/requests.html",
+);
 
 export type LibrarianRequestsRouteOptions = {
   database: Queryable;
@@ -31,18 +38,21 @@ function requestListMarkup(
     return `<p class="empty">No pending requests.</p>`;
   }
 
-  return `<ul>${requests
+  return `<ul class="request-grid moderation-list">${requests
     .map(
       (request) => `<li>
-        <p>${escapeHtml(request.message)}</p>
+        <span class="request-status" data-status="pending">Pending</span>
+        <p class="request-message">${escapeHtml(request.message)}</p>
+        <div class="request-actions">
         <form method="post" action="/requests/${escapeHtml(request.id)}/accept">
           <input type="hidden" name="_csrf" value="${escapeHtml(csrfToken)}">
-          <button type="submit">Accept</button>
+          <button class="decision-button accept" type="submit">Accept</button>
         </form>
         <form method="post" action="/requests/${escapeHtml(request.id)}/reject">
           <input type="hidden" name="_csrf" value="${escapeHtml(csrfToken)}">
-          <button type="submit">Reject</button>
+          <button class="decision-button reject" type="submit">Reject</button>
         </form>
+        </div>
       </li>`,
     )
     .join("")}</ul>`;
@@ -59,10 +69,7 @@ async function requestsPage(
      WHERE status = 'pending'
      ORDER BY created_at ASC, id ASC`,
   );
-  const template = await readFile(
-    path.resolve(process.cwd(), "views/requests.html"),
-    "utf8",
-  );
+  const template = await readFile(templatePath, "utf8");
   const populatedTemplate = template.replace(
     "{{requests}}",
     requestListMarkup(
@@ -70,7 +77,12 @@ async function requestsPage(
       csrfTokenForSession(sessionToken, options.sessionSecret),
     ),
   );
-  return renderTemplate(populatedTemplate, { error: error ?? "" });
+  return renderApplicationPage(
+    populatedTemplate,
+    { error: error ?? "" },
+    "librarian",
+    "requests",
+  );
 }
 
 export function registerLibrarianRequestsRoutes(
