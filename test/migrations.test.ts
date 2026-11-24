@@ -33,6 +33,7 @@ test(
       assert.deepEqual(firstMigrations.rows, [
         { id: "001_users" },
         { id: "002_books" },
+        { id: "003_requests" },
       ]);
       assert.deepEqual(secondMigrations.rows, firstMigrations.rows);
       assert.deepEqual(
