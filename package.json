@@ -19,6 +19,7 @@
     "fast-xml-parser": "^5.12.1",
     "fastify": "^5.2.1",
     "pg": "^8.13.1",
+    "sanitize-html": "^2.18.2",
     "yauzl": "^3.4.0"
   },
   "devDependencies": {
