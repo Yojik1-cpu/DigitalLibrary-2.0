@@ -20,6 +20,15 @@ const SECRET = "test-secret";
 const librarian: User = { id: "7", login: "librarian", role: "librarian" };
 const reader: User = { id: "8", login: "reader", role: "reader" };
 
+type AccessRequest = {
+  method: string;
+  headers: {
+    cookie?: string;
+    "x-csrf-token"?: string;
+  };
+  body?: unknown;
+};
+
 function databaseFor(users: readonly User[]): Queryable {
   return {
     async query<Row>(sql: string, values?: readonly unknown[]) {
@@ -39,7 +48,11 @@ function cookieFor(user: User): string {
   return `dl_session=${createSessionToken(user.id, SECRET)}`;
 }
 
-function requestFor(user: User | null, method = "GET", body?: unknown) {
+function requestFor(
+  user: User | null,
+  method = "GET",
+  body?: unknown,
+): AccessRequest {
   return {
     method,
     headers: {
@@ -163,16 +176,26 @@ test("cookie mutations require a session-bound CSRF token and GET skips that che
 
 test("a forged cookie, an empty session, and a deleted account stay anonymous", async () => {
   const database = databaseFor([librarian]);
-  const forged = await requireUser(
-    { method: "POST", headers: { cookie: "dl_session=not-a-valid-signature" }, body: undefined },
-    { database, sessionSecret: SECRET },
-  );
+  const forgedRequest = {
+    method: "POST",
+    headers: { cookie: "dl_session=not-a-valid-signature" },
+    body: undefined,
+  };
+  const forged = await requireUser(forgedRequest, {
+    database,
+    sessionSecret: SECRET,
+  });
   assert.deepEqual(forged, { status: 401, error: "Authentication required" });
 
-  const empty = await requireUser(
-    { method: "GET", headers: { cookie: "theme=dark; dl_session=" }, body: undefined },
-    { database, sessionSecret: SECRET },
-  );
+  const emptyRequest = {
+    method: "GET",
+    headers: { cookie: "theme=dark; dl_session=" },
+    body: undefined,
+  };
+  const empty = await requireUser(emptyRequest, {
+    database,
+    sessionSecret: SECRET,
+  });
   assert.deepEqual(empty, { status: 401, error: "Authentication required" });
 
   const orphan = await requireUser(
@@ -191,14 +214,12 @@ test("a forged cookie, an empty session, and a deleted account stay anonymous", 
 test("the session cookie is recognized among other cookies", async () => {
   const database = databaseFor([librarian]);
   const token = createSessionToken(librarian.id, SECRET);
-  const access = await requireUser(
-    {
-      method: "GET",
-      headers: { cookie: `theme=dark; dl_session=${token}; lang=ru` },
-      body: undefined,
-    },
-    { database, sessionSecret: SECRET },
-  );
+  const request = {
+    method: "GET",
+    headers: { cookie: `theme=dark; dl_session=${token}; lang=ru` },
+    body: undefined,
+  };
+  const access = await requireUser(request, { database, sessionSecret: SECRET });
   if (isHttpError(access)) {
     throw new Error("expected the librarian session");
   }
