@@ -67,6 +67,14 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.match(login.body, /href="\/assets\/library\.css"/);
     assert.match(login.body, /src="\/assets\/library\.js"/);
     assert.match(login.body, /data-login-form/);
+    assert.match(login.body, /Добро пожаловать/);
+    assert.match(login.body, /name="login"/);
+    assert.match(login.body, /name="password"/);
+    assert.match(login.body, /method="post" action="\/login"/);
+    assert.doesNotMatch(
+      login.body,
+      /login-books|Следующая идея|Дизайн<br>паттернов|Чистый<br>код|Архитектура|Ваша библиотека — в одном шаге/,
+    );
 
     const css = await readerApp.inject({
       method: "GET",
@@ -94,6 +102,7 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.match(readerCatalog.body, /A &lt;safe&gt; book/);
     assert.match(readerCatalog.body, /A &amp; B/);
     assert.match(readerCatalog.body, /aria-current="page"/);
+    assert.doesNotMatch(readerCatalog.body, /site-footer|Ваша библиотека всегда рядом/);
 
     const myRequests = await readerApp.inject({
       method: "GET",
@@ -104,6 +113,7 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.match(myRequests.body, /action="\/my-requests"/);
     assert.match(myRequests.body, /name="_csrf"/);
     assert.match(myRequests.body, /Вы ещё не отправляли заявки/);
+    assert.doesNotMatch(myRequests.body, /site-footer|Ваша библиотека всегда рядом/);
 
     const librarianToken = createSessionToken("42", sessionSecret);
     const librarianCatalog = await librarianApp.inject({
@@ -130,6 +140,7 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.match(moderation.body, /Одобрить/);
     assert.match(moderation.body, /Please add a mystery novel\./);
     assert.match(moderation.body, /name="_csrf"/);
+    assert.doesNotMatch(moderation.body, /site-footer|Ваша библиотека всегда рядом/);
 
     const emptyModeration = await emptyLibrarianApp.inject({
       method: "GET",

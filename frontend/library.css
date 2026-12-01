@@ -112,22 +112,13 @@ h1, h2, p { margin-top: 0; }
 .decision-button.reject { border-color: #e5e5e6; background: #fff; color: #67676b; }
 .decision-button.reject:hover { border-color: #c9c9cb; background: #f8f8f8; }
 
-.site-footer { min-height: 54px; padding: 17px max(40px, calc((100% - 1440px) / 2)); display: flex; justify-content: space-between; border-top: 1px solid var(--line); color: var(--muted); font-size: .68rem; }
-
 .login-page { min-height: 100vh; padding: 34px max(40px, calc((100% - 1440px) / 2)); display: flex; flex-direction: column; justify-content: center; background: #fff; }
 .login-brand { position: absolute; top: 28px; left: max(40px, calc((100% - 1440px) / 2)); }
 .login-card { width: min(100%, 1040px); min-height: 440px; margin: 30px auto 0; display: grid; grid-template-columns: 1fr .9fr; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .login-intro { padding: 48px; display: flex; flex-direction: column; justify-content: center; background: #f7f7f8; }
-.login-intro h1 { max-width: 360px; margin-bottom: 13px; font-size: 2rem; line-height: 1.12; letter-spacing: -.045em; }
-.login-intro > p:not(.eyebrow) { max-width: 340px; margin-bottom: 0; color: var(--muted); font-size: .83rem; line-height: 1.6; }
-.login-books { display: flex; gap: 10px; margin-top: 26px; }
-.login-books span { width: 75px; aspect-ratio: .78; padding: 8px; border-radius: 3px; color: #242424; font-size: .58rem; font-weight: 650; line-height: 1.2; box-shadow: 0 2px 6px #00000012; }
-.login-books .cover-0 { background: radial-gradient(ellipse at 100% 110%, #e88776 0 48%, transparent 49%), #fff3e9; }
-.login-books .cover-1 { background: radial-gradient(ellipse at 100% 110%, #6aa9c5 0 48%, transparent 49%), #eaf5f8; }
-.login-books .cover-2 { background: radial-gradient(ellipse at 100% 110%, #a88bc9 0 48%, transparent 49%), #f5effa; }
+.login-intro h1 { max-width: 360px; margin-bottom: 0; font-size: 2rem; line-height: 1.12; letter-spacing: -.045em; }
 .login-form { padding: 48px; display: flex; flex-direction: column; justify-content: center; gap: 10px; }
 .login-form label:not(:first-child) { margin-top: 10px; }
 .login-form .primary-button { width: 100%; margin-top: 15px; }
 .login-form [hidden] { display: none; }
-.login-caption { margin: 20px 0 0; color: var(--muted); font-size: .72rem; text-align: center; }
 }
