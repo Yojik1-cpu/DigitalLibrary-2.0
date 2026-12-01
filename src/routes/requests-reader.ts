@@ -11,7 +11,9 @@ import { renderApplicationPage } from "../page.js";
 type ReaderRequest = {
   id: string;
   message: string;
-  status: "pending" | "accepted" | "rejected";
+  status: "pending" | "in_progress" | "rejected" | "fulfilled";
+  book_id: string | null;
+  book_title: string | null;
 };
 
 type RequestBody = {
@@ -30,7 +32,7 @@ export type ReaderRequestsRouteOptions = {
 
 function requestListMarkup(requests: readonly ReaderRequest[]): string {
   if (requests.length === 0) {
-    return `<div class="empty-state"><span class="empty-icon" aria-hidden="true">□</span><strong>Вы ещё не отправляли заявки</strong><p>Перейдите в каталог, чтобы найти книгу для чтения.</p><a class="text-button" href="/">Перейти в каталог</a></div>`;
+    return `<div class="empty-state"><span class="empty-icon" aria-hidden="true">□</span><strong>Вы ещё не отправляли заявки</strong><p>Проверьте каталог или отправьте заявку, если нужной книги там нет.</p><a class="text-button" href="/">Перейти в каталог</a></div>`;
   }
 
   return `<div class="request-table">
@@ -38,16 +40,24 @@ function requestListMarkup(requests: readonly ReaderRequest[]): string {
     <ul class="request-grid">${requests
       .map((request) => {
         const status =
-          request.status === "accepted"
-            ? "Согласована"
+          request.status === "in_progress"
+            ? "В работе"
             : request.status === "rejected"
               ? "Отклонена"
-              : "На рассмотрении";
+              : request.status === "fulfilled"
+                ? "Выполнена"
+                : "На рассмотрении";
+        const fulfilledBook =
+          request.status === "fulfilled" && request.book_id && request.book_title
+            ? `<a class="request-book-link" href="/books/${escapeHtml(request.book_id)}">Открыть книгу «${escapeHtml(request.book_title)}»</a>`
+            : request.status === "fulfilled"
+              ? `<span class="request-book-unavailable">Книга больше не доступна в каталоге</span>`
+              : "";
         const numericId = Number.parseInt(request.id, 10);
         const coverVariant = Number.isSafeInteger(numericId)
           ? Math.abs(numericId) % 6
           : 0;
-        return `<li><div class="request-book cover-${coverVariant}" aria-hidden="true">▤</div><div class="request-info"><strong>${escapeHtml(request.message)}</strong></div><span class="request-status" data-status="${escapeHtml(request.status)}">${status}</span></li>`;
+        return `<li><div class="request-book cover-${coverVariant}" aria-hidden="true">▤</div><div class="request-info"><strong>${escapeHtml(request.message)}</strong>${fulfilledBook}</div><span class="request-status" data-status="${escapeHtml(request.status)}">${status}</span></li>`;
       })
       .join("")}</ul>
   </div>`;
@@ -60,10 +70,12 @@ async function requestsPage(
   error?: string,
 ): Promise<string> {
   const result = await options.database.query<ReaderRequest>(
-    `SELECT id, message, status, created_at
+    `SELECT requests.id, requests.message, requests.status,
+            requests.book_id, books.title AS book_title
      FROM requests
-     WHERE author_id = $1
-     ORDER BY created_at DESC, id DESC`,
+     LEFT JOIN books ON books.id = requests.book_id
+     WHERE requests.author_id = $1
+     ORDER BY requests.created_at DESC, requests.id DESC`,
     [authorId],
   );
   const template = await readFile(templatePath, "utf8");

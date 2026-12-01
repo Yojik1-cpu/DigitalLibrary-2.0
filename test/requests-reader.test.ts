@@ -127,7 +127,7 @@ test(
       await database.pool.query(
         `UPDATE requests
          SET status = CASE message
-           WHEN 'Please add a mystery novel.' THEN 'accepted'
+           WHEN 'Please add a mystery novel.' THEN 'in_progress'
            WHEN 'Please add a history book.' THEN 'rejected'
            ELSE status
          END`,
@@ -141,8 +141,8 @@ test(
       assert.equal(readerOneList.statusCode, 200);
       assert.match(readerOneList.body, /Please add a mystery novel\./);
       assert.match(readerOneList.body, /Please add a history book\./);
-      assert.match(readerOneList.body, /accepted/);
-      assert.match(readerOneList.body, /rejected/);
+      assert.match(readerOneList.body, /data-status="in_progress">В работе/);
+      assert.match(readerOneList.body, /data-status="rejected">Отклонена/);
       assert.doesNotMatch(readerOneList.body, /A request from another reader\./);
 
       const readerTwoList = await app.inject({

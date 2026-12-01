@@ -84,7 +84,7 @@ test("compiled routes serve the frontend and their copied page templates", async
       headers: { cookie: `dl_session=${librarianToken}` },
     });
     assert.equal(moderation.statusCode, 200);
-    assert.match(moderation.body, /Все заявки рассмотрены/);
+    assert.match(moderation.body, /Новых заявок нет/);
   } finally {
     await readerApp.close();
     await librarianApp.close();

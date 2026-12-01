@@ -23,10 +23,15 @@
           <p class="page-description">Рассматривайте предложения читателей и отмечайте решение по каждой заявке.</p>
         </div>
       </section>
-      <section class="moderation-section" aria-label="Pending requests">
+      <section class="moderation-section" aria-label="Список заявок">
+        <nav class="request-tabs" aria-label="Фильтр заявок">
+          <a class="{{pendingClass}}" aria-current="{{pendingCurrent}}" href="/requests">Новые</a>
+          <a class="{{inProgressClass}}" aria-current="{{inProgressCurrent}}" href="/requests?status=in_progress">В работе</a>
+          <a class="{{closedClass}}" aria-current="{{closedCurrent}}" href="/requests?status=closed">История</a>
+        </nav>
         <div class="section-heading">
-          <p class="eyebrow">Очередь на рассмотрение</p>
-          <h2>Новые заявки</h2>
+          <p class="eyebrow">{{requestEyebrow}}</p>
+          <h2>{{requestHeading}}</h2>
         </div>
         <p class="form-error" role="alert">{{error}}</p>
         {{requests}}

@@ -59,11 +59,13 @@ After signing in, readers use `/` and `/my-requests`; librarians use `/` and
 To view the frontend demonstration shell separately, run `npx serve frontend`
 and open the URL it prints, or open `frontend/index.html` directly.
 
-The merged app currently supports sign-in/session/logout, catalog browsing and
+The app currently supports sign-in/session/logout, catalog browsing and
 sorting, book details and table of contents, librarian-only book deletion,
-reader request submission/history, and librarian request moderation. EPUB
-reading, registration/account creation, importing books, and editing metadata
-are not available in the merged app. The migration integration test requires a
+reader request submission/history, and librarian request moderation. Requests
+move from pending into work or rejection; librarians can fulfill an in-progress
+request by linking an existing catalog book. EPUB reading,
+registration/account creation, importing books, and editing metadata are not
+available. The migration integration test requires a
 `TEST_DATABASE_URL` that differs from `DATABASE_URL`; without it the test is
 reported as skipped rather than touching the development database.
 

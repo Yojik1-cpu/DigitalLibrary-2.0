@@ -8,7 +8,11 @@ import type { Role, Queryable } from "../src/auth.js";
 
 const sessionSecret = "server-pages-test-secret";
 
-function databaseFor(role: Role, includePendingRequest = false): Queryable {
+function databaseFor(
+  role: Role,
+  includePendingRequest = false,
+  includeFulfilledRequest = false,
+): Queryable {
   return {
     async query<Row>(sql: string): Promise<{ rows: Row[]; rowCount: number }> {
       if (sql.includes("FROM users WHERE id")) {
@@ -41,9 +45,29 @@ function databaseFor(role: Role, includePendingRequest = false): Queryable {
       if (sql.includes("FROM requests") && sql.includes("status = 'pending'")) {
         return {
           rows: includePendingRequest
-            ? ([{ id: "18", message: "Please add a mystery novel." }] as Row[])
+            ? ([{
+                id: "18",
+                message: "Please add a mystery novel.",
+                status: "pending",
+                book_id: null,
+                book_title: null,
+              }] as Row[])
             : [],
           rowCount: includePendingRequest ? 1 : 0,
+        };
+      }
+      if (sql.includes("FROM requests") && sql.includes("author_id = $1")) {
+        return {
+          rows: includeFulfilledRequest
+            ? ([{
+                id: "25",
+                message: "I would like this title.",
+                status: "fulfilled",
+                book_id: "7",
+                book_title: "A <safe> book",
+              }] as Row[])
+            : [],
+          rowCount: includeFulfilledRequest ? 1 : 0,
         };
       }
       return { rows: [], rowCount: 0 };
@@ -66,6 +90,10 @@ test("server pages use integrated styles and role-aware application navigation",
   });
   const emptyLibrarianApp = buildApp({
     database: databaseFor("librarian"),
+    sessionSecret,
+  });
+  const fulfilledReaderApp = buildApp({
+    database: databaseFor("reader", false, true),
     sessionSecret,
   });
 
@@ -139,6 +167,18 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.match(myRequests.body, /Вы ещё не отправляли заявки/);
     assert.doesNotMatch(myRequests.body, /site-footer|Ваша библиотека всегда рядом/);
 
+    const fulfilledRequests = await fulfilledReaderApp.inject({
+      method: "GET",
+      url: "/my-requests",
+      headers: { cookie: readerCookie },
+    });
+    assert.equal(fulfilledRequests.statusCode, 200);
+    assert.match(fulfilledRequests.body, /data-status="fulfilled">Выполнена/);
+    assert.match(
+      fulfilledRequests.body,
+      /href="\/books\/7">Открыть книгу «A &lt;safe&gt; book»/,
+    );
+
     const librarianToken = createSessionToken("42", sessionSecret);
     const librarianCatalog = await librarianApp.inject({
       method: "GET",
@@ -161,10 +201,12 @@ test("server pages use integrated styles and role-aware application navigation",
       headers: { cookie: cookieFor() },
     });
     assert.equal(moderation.statusCode, 200);
-    assert.match(moderation.body, /Одобрить/);
+    assert.match(moderation.body, /Принять в работу/);
     assert.match(moderation.body, /отмечайте решение по каждой заявке/);
     assert.doesNotMatch(moderation.body, /пополняйте коллекцию/);
     assert.match(moderation.body, /Please add a mystery novel\./);
+    assert.match(moderation.body, /href="\/requests\?status=in_progress"/);
+    assert.match(moderation.body, /href="\/requests\?status=closed"/);
     assert.match(moderation.body, /name="_csrf"/);
     assert.doesNotMatch(moderation.body, /site-footer|Ваша библиотека всегда рядом/);
 
@@ -174,10 +216,11 @@ test("server pages use integrated styles and role-aware application navigation",
       headers: { cookie: cookieFor() },
     });
     assert.equal(emptyModeration.statusCode, 200);
-    assert.match(emptyModeration.body, /Все заявки рассмотрены/);
+    assert.match(emptyModeration.body, /Новых заявок нет/);
   } finally {
     await readerApp.close();
     await librarianApp.close();
     await emptyLibrarianApp.close();
+    await fulfilledReaderApp.close();
   }
 });
