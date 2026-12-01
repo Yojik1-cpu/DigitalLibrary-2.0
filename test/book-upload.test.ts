@@ -7,6 +7,7 @@ import { createSessionToken } from "../src/auth.js";
 import { buildApp } from "../src/app.js";
 import { migrate } from "../db/migrate.js";
 import { csrfTokenForSession } from "../src/http/forms.js";
+import { parseEpub } from "../src/import/epub-parser.js";
 import { uploadLimits } from "../src/import/limits.js";
 import { createTestDatabase } from "./database.js";
 import { buildZip, sampleEpub } from "./fixtures/epub-builder.js";
@@ -18,6 +19,14 @@ const attachmentPath = process.env.TEST_EPUB_PATH;
 type MultipartFile = {
   filename: string;
   bytes: Uint8Array;
+};
+
+type MetadataFields = {
+  title: string;
+  author: string;
+  year: string;
+  description: string;
+  tags: string;
 };
 
 function multipartPayload(
@@ -46,8 +55,16 @@ function multipartPayload(
   };
 }
 
+function reviewPayload(
+  csrfToken: string,
+  fields: MetadataFields,
+  extra: Record<string, string> = {},
+): string {
+  return new URLSearchParams({ _csrf: csrfToken, ...fields, ...extra }).toString();
+}
+
 test(
-  "librarians upload EPUB content transactionally; readers and invalid uploads are rejected",
+  "EPUB upload previews server-side drafts and only explicit save creates a book",
   { skip: !databaseUrl ? "TEST_DATABASE_URL is not set" : false },
   async () => {
     const database = await createTestDatabase();
@@ -63,18 +80,33 @@ test(
       const users = await database.pool.query<{ id: string; role: string }>(
         `INSERT INTO users (login, password_hash, role)
          VALUES ('upload-librarian', 'unused', 'librarian'),
+                ('upload-other-librarian', 'unused', 'librarian'),
                 ('upload-reader', 'unused', 'reader')
          RETURNING id, role`,
       );
       const librarianId = users.rows.find((user) => user.role === "librarian")?.id;
+      const otherLibrarianId = users.rows
+        .filter((user) => user.role === "librarian")
+        .map((user) => user.id)
+        .find((id) => id !== librarianId);
       const readerId = users.rows.find((user) => user.role === "reader")?.id;
       assert.ok(librarianId);
+      assert.ok(otherLibrarianId);
       assert.ok(readerId);
       const librarianToken = createSessionToken(librarianId, sessionSecret);
+      const otherLibrarianToken = createSessionToken(
+        otherLibrarianId,
+        sessionSecret,
+      );
       const readerToken = createSessionToken(readerId, sessionSecret);
       const librarianCookie = `dl_session=${librarianToken}`;
+      const otherLibrarianCookie = `dl_session=${otherLibrarianToken}`;
       const readerCookie = `dl_session=${readerToken}`;
       const csrfToken = csrfTokenForSession(librarianToken, sessionSecret);
+      const otherLibrarianCsrf = csrfTokenForSession(
+        otherLibrarianToken,
+        sessionSecret,
+      );
 
       const loginRedirect = await app.inject({
         method: "GET",
@@ -98,6 +130,7 @@ test(
       assert.match(librarianPage.body, /name="_csrf"/);
       assert.match(librarianPage.body, /32 МБ/);
       assert.doesNotMatch(librarianPage.body, /оригинальный архив не хранится/);
+      assert.match(librarianPage.body, /Проверить EPUB/);
 
       const files: MultipartFile[] = [
         { filename: "sample.epub", bytes: sampleEpub() },
@@ -109,7 +142,29 @@ test(
         });
       }
 
-      for (const file of files) {
+      for (const [index, file] of files.entries()) {
+        const parsedFile = await parseEpub(
+          file.filename,
+          Buffer.from(file.bytes),
+          uploadLimits,
+        );
+        assert.ok(parsedFile.ok);
+        if (!parsedFile.ok) {
+          throw new Error("Expected EPUB fixture to parse");
+        }
+        const expectedImages = new Map<
+          string,
+          { mediaType: string; content: Buffer }
+        >();
+        for (const section of parsedFile.book.sections) {
+          for (const image of section.images) {
+            expectedImages.set(image.sourcePath, image);
+          }
+        }
+
+        const booksBeforeParse = await database.pool.query<{ count: string }>(
+          "SELECT count(*) AS count FROM books",
+        );
         const multipart = multipartPayload(csrfToken, file);
         const uploaded = await app.inject({
           method: "POST",
@@ -121,24 +176,74 @@ test(
           payload: multipart.body,
         });
         assert.equal(uploaded.statusCode, 303, uploaded.body);
-        assert.match(uploaded.headers.location ?? "", /^\/books\/\d+$/);
-        const bookId = uploaded.headers.location?.split("/").pop();
-        assert.ok(bookId);
+        const reviewUrl = uploaded.headers.location ?? "";
+        assert.match(
+          reviewUrl,
+          /^\/manage-books\/review\/[0-9a-f-]{36}$/i,
+        );
+        const draftId = reviewUrl.split("/").pop();
+        assert.ok(draftId);
 
-        const books = await database.pool.query<{
-          title: string;
-          author: string | null;
-        }>("SELECT title, author FROM books WHERE id = $1", [bookId]);
-        assert.equal(books.rowCount, 1);
-        assert.ok(books.rows[0].title.trim());
+        const booksAfterParse = await database.pool.query<{ count: string }>(
+          "SELECT count(*) AS count FROM books",
+        );
+        assert.equal(
+          booksAfterParse.rows[0].count,
+          booksBeforeParse.rows[0].count,
+        );
+
+        const preview = await app.inject({
+          method: "GET",
+          url: reviewUrl,
+          headers: { cookie: librarianCookie },
+        });
+        assert.equal(preview.statusCode, 200);
+        assert.match(preview.body, /Проверьте метаданные книги/);
+        assert.match(preview.body, /Сохранить книгу/);
+        assert.match(preview.body, /Разделов: <strong>\d+<\/strong>/);
+        if (index === 0) {
+          assert.match(preview.body, /name="title" value="Sample"/);
+        }
+
+        const foreignPreview = await app.inject({
+          method: "GET",
+          url: reviewUrl,
+          headers: { cookie: otherLibrarianCookie },
+        });
+        assert.equal(foreignPreview.statusCode, 404);
+        const foreignSave = await app.inject({
+          method: "POST",
+          url: `${reviewUrl}/save`,
+          headers: {
+            cookie: otherLibrarianCookie,
+            "content-type": "application/x-www-form-urlencoded",
+          },
+          payload: reviewPayload(otherLibrarianCsrf, {
+            title: "Not the draft owner",
+            author: "",
+            year: "",
+            description: "",
+            tags: "",
+          }),
+        });
+        assert.equal(foreignSave.statusCode, 404);
+        const readerPreview = await app.inject({
+          method: "GET",
+          url: reviewUrl,
+          headers: { cookie: readerCookie },
+        });
+        assert.equal(readerPreview.statusCode, 403);
 
         const sections = await database.pool.query<{
           ordinal: number;
           plain_text: string;
           safe_html: string;
         }>(
-          "SELECT ordinal, plain_text, safe_html FROM sections WHERE book_id = $1 ORDER BY ordinal",
-          [bookId],
+          `SELECT ordinal, plain_text, safe_html
+           FROM book_upload_draft_sections
+           WHERE draft_id = $1
+           ORDER BY ordinal`,
+          [draftId],
         );
         assert.ok(sections.rows.length > 0);
         assert.ok(sections.rows.every((section) => section.plain_text.trim()));
@@ -147,13 +252,179 @@ test(
           /<script|onerror=|javascript:/i,
         );
 
+        const changedMetadata: MetadataFields = {
+          title: `Reviewed sample ${index + 1}`,
+          author: "Library editor",
+          year: "2024",
+          description: "Updated from the metadata preview.",
+          tags: "fiction\n checked ",
+        };
+        const invalidCsrf = await app.inject({
+          method: "POST",
+          url: `${reviewUrl}/save`,
+          headers: {
+            cookie: librarianCookie,
+            "content-type": "application/x-www-form-urlencoded",
+          },
+          payload: reviewPayload("invalid-token", changedMetadata),
+        });
+        assert.equal(invalidCsrf.statusCode, 400);
+        const afterBadCsrf = await database.pool.query<{ count: string }>(
+          "SELECT count(*) AS count FROM books",
+        );
+        assert.equal(
+          afterBadCsrf.rows[0].count,
+          booksBeforeParse.rows[0].count,
+        );
+
+        const invalidMetadata = await app.inject({
+          method: "POST",
+          url: `${reviewUrl}/save`,
+          headers: {
+            cookie: librarianCookie,
+            "content-type": "application/x-www-form-urlencoded",
+          },
+          payload: reviewPayload(csrfToken, {
+            ...changedMetadata,
+            title: "   ",
+          }),
+        });
+        assert.equal(invalidMetadata.statusCode, 400);
+        assert.match(invalidMetadata.body, /Укажите название книги/);
+        const invalidYear = await app.inject({
+          method: "POST",
+          url: `${reviewUrl}/save`,
+          headers: {
+            cookie: librarianCookie,
+            "content-type": "application/x-www-form-urlencoded",
+          },
+          payload: reviewPayload(csrfToken, {
+            ...changedMetadata,
+            year: "10000",
+          }),
+        });
+        assert.equal(invalidYear.statusCode, 400);
+        assert.match(invalidYear.body, /от 1 до 9999/);
+        const afterInvalidSave = await database.pool.query<{ count: string }>(
+          "SELECT count(*) AS count FROM books",
+        );
+        assert.equal(
+          afterInvalidSave.rows[0].count,
+          booksBeforeParse.rows[0].count,
+        );
+
+        const forbiddenSave = await app.inject({
+          method: "POST",
+          url: `${reviewUrl}/save`,
+          headers: {
+            cookie: readerCookie,
+            "content-type": "application/x-www-form-urlencoded",
+          },
+          payload: reviewPayload(
+            csrfTokenForSession(readerToken, sessionSecret),
+            changedMetadata,
+          ),
+        });
+        assert.equal(forbiddenSave.statusCode, 403);
+
+        const saved = await app.inject({
+          method: "POST",
+          url: `${reviewUrl}/save`,
+          headers: {
+            cookie: librarianCookie,
+            "content-type": "application/x-www-form-urlencoded",
+          },
+          payload: reviewPayload(csrfToken, changedMetadata, {
+            filename: "client-tampered.epub",
+            sections: "[]",
+            images: "[]",
+            safeHtml: "<script>alert(1)</script>",
+          }),
+        });
+        assert.equal(saved.statusCode, 303, saved.body);
+        assert.match(saved.headers.location ?? "", /^\/books\/\d+$/);
+        const bookUrl = saved.headers.location ?? "";
+        const bookId = bookUrl.split("/").pop();
+        assert.ok(bookId);
+
+        const books = await database.pool.query<{
+          title: string;
+          author: string | null;
+          year: number | null;
+          description: string | null;
+          tags: string[];
+        }>(
+          "SELECT title, author, year, description, tags FROM books WHERE id = $1",
+          [bookId],
+        );
+        assert.deepEqual(books.rows[0], {
+          title: changedMetadata.title,
+          author: changedMetadata.author,
+          year: 2024,
+          description: changedMetadata.description,
+          tags: ["fiction", "checked"],
+        });
+
         const card = await app.inject({
           method: "GET",
-          url: uploaded.headers.location,
+          url: bookUrl,
           headers: { cookie: librarianCookie },
         });
         assert.equal(card.statusCode, 200);
-        assert.ok(card.body.includes(books.rows[0].title));
+        assert.ok(card.body.includes(changedMetadata.title));
+        assert.doesNotMatch(card.body, /<script>alert/);
+
+        const storedSections = await database.pool.query<{
+          ordinal: number;
+          plain_text: string;
+          safe_html: string;
+        }>(
+          `SELECT ordinal, plain_text, safe_html
+           FROM sections WHERE book_id = $1 ORDER BY ordinal`,
+          [bookId],
+        );
+        assert.deepEqual(
+          storedSections.rows.map((section) => section.plain_text),
+          sections.rows.map((section) => section.plain_text),
+        );
+        const storedImages = await database.pool.query<{
+          source_path: string;
+          media_type: string;
+          content: Buffer;
+        }>(
+          `SELECT source_path, media_type, content
+           FROM images WHERE book_id = $1 ORDER BY source_path`,
+          [bookId],
+        );
+        assert.equal(storedImages.rows.length, expectedImages.size);
+        for (const image of storedImages.rows) {
+          const expected = expectedImages.get(image.source_path);
+          assert.ok(expected);
+          assert.equal(image.media_type, expected.mediaType);
+          assert.ok(image.content.equals(expected.content));
+        }
+        assert.doesNotMatch(
+          storedSections.rows.map((section) => section.safe_html).join(" "),
+          /<script|onerror=|javascript:/i,
+        );
+
+        const replay = await app.inject({
+          method: "POST",
+          url: `${reviewUrl}/save`,
+          headers: {
+            cookie: librarianCookie,
+            "content-type": "application/x-www-form-urlencoded",
+          },
+          payload: reviewPayload(csrfToken, changedMetadata),
+        });
+        assert.equal(replay.statusCode, 404);
+        const afterReplay = await database.pool.query<{ count: string }>(
+          "SELECT count(*) AS count FROM books",
+        );
+        assert.equal(
+          afterReplay.rows[0].count,
+          String(Number(booksBeforeParse.rows[0].count) + 1),
+        );
       }
 
       const storedBeforeFailures = await database.pool.query<{ count: string }>(
@@ -237,10 +508,137 @@ test(
       });
       assert.equal(forbidden.statusCode, 403);
 
+      const brokenUpload = multipartPayload(csrfToken, {
+        filename: "broken-draft.epub",
+        bytes: sampleEpub(),
+      });
+      const brokenParsed = await app.inject({
+        method: "POST",
+        url: "/manage-books/upload",
+        headers: {
+          cookie: librarianCookie,
+          "content-type": brokenUpload.contentType,
+        },
+        payload: brokenUpload.body,
+      });
+      const brokenUrl = brokenParsed.headers.location ?? "";
+      const brokenId = brokenUrl.split("/").pop();
+      assert.ok(brokenId);
+      await database.pool.query(
+        `UPDATE book_upload_draft_sections
+         SET plain_text = ' '
+         WHERE draft_id = $1 AND ordinal = 1`,
+        [brokenId],
+      );
+      const beforeBrokenSave = await database.pool.query<{ count: string }>(
+        "SELECT count(*) AS count FROM books",
+      );
+      const brokenSave = await app.inject({
+        method: "POST",
+        url: `${brokenUrl}/save`,
+        headers: {
+          cookie: librarianCookie,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        payload: reviewPayload(csrfToken, {
+          title: "Invalid parsed content",
+          author: "",
+          year: "",
+          description: "",
+          tags: "",
+        }),
+      });
+      assert.equal(brokenSave.statusCode, 400);
+      assert.match(brokenSave.body, /недостаточно читаемого содержимого/);
+      const afterBrokenSave = await database.pool.query<{ count: string }>(
+        "SELECT count(*) AS count FROM books",
+      );
+      assert.equal(
+        afterBrokenSave.rows[0].count,
+        beforeBrokenSave.rows[0].count,
+      );
+      const invalidCancel = await app.inject({
+        method: "POST",
+        url: `${brokenUrl}/cancel`,
+        headers: {
+          cookie: librarianCookie,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        payload: new URLSearchParams({ _csrf: "invalid-token" }).toString(),
+      });
+      assert.equal(invalidCancel.statusCode, 400);
+      const validCancel = await app.inject({
+        method: "POST",
+        url: `${brokenUrl}/cancel`,
+        headers: {
+          cookie: librarianCookie,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        payload: new URLSearchParams({ _csrf: csrfToken }).toString(),
+      });
+      assert.equal(validCancel.statusCode, 303);
+
+      const cancelUpload = multipartPayload(csrfToken, {
+        filename: "cancel.epub",
+        bytes: sampleEpub(),
+      });
+      const cancelParsed = await app.inject({
+        method: "POST",
+        url: "/manage-books/upload",
+        headers: {
+          cookie: librarianCookie,
+          "content-type": cancelUpload.contentType,
+        },
+        payload: cancelUpload.body,
+      });
+      const cancelUrl = cancelParsed.headers.location ?? "";
+      assert.match(cancelUrl, /^\/manage-books\/review\/[0-9a-f-]{36}$/i);
+      const cancelCsrf = await app.inject({
+        method: "POST",
+        url: `${cancelUrl}/cancel`,
+        headers: {
+          cookie: librarianCookie,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        payload: new URLSearchParams({ _csrf: csrfToken }).toString(),
+      });
+      assert.equal(cancelCsrf.statusCode, 303);
+      assert.equal(cancelCsrf.headers.location, "/manage-books/upload");
+
+      const expiredUpload = multipartPayload(csrfToken, {
+        filename: "expired.epub",
+        bytes: sampleEpub(),
+      });
+      const expiredParsed = await app.inject({
+        method: "POST",
+        url: "/manage-books/upload",
+        headers: {
+          cookie: librarianCookie,
+          "content-type": expiredUpload.contentType,
+        },
+        payload: expiredUpload.body,
+      });
+      const expiredUrl = expiredParsed.headers.location ?? "";
+      const expiredId = expiredUrl.split("/").pop();
+      assert.ok(expiredId);
+      await database.pool.query(
+        "UPDATE book_upload_drafts SET expires_at = NOW() - INTERVAL '1 second' WHERE id = $1",
+        [expiredId],
+      );
+      const expiredPreview = await app.inject({
+        method: "GET",
+        url: expiredUrl,
+        headers: { cookie: librarianCookie },
+      });
+      assert.equal(expiredPreview.statusCode, 404);
+
       const storedAfterFailures = await database.pool.query<{ count: string }>(
         "SELECT count(*) AS count FROM books",
       );
-      assert.equal(storedAfterFailures.rows[0].count, storedBeforeFailures.rows[0].count);
+      assert.equal(
+        storedAfterFailures.rows[0].count,
+        storedBeforeFailures.rows[0].count,
+      );
     } finally {
       await limitedApp.close();
       await app.close();

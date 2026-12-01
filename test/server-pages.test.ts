@@ -137,7 +137,7 @@ test("server pages use integrated styles and role-aware application navigation",
     });
     assert.equal(css.headers["content-type"], "text/css; charset=utf-8");
     assert.match(css.body, /\.catalog-grid/);
-    assert.match(css.body, /@media \(min-width: 901px\)/);
+    assert.match(css.body, /@media \(min-width: 885px\)/);
     assert.match(css.body, /\.book-cover:focus-visible/);
     assert.match(css.body, /\.login-intro \{[^}]*align-items: center/);
     assert.doesNotMatch(css.body, /@media\s*\(\s*max-width:/);

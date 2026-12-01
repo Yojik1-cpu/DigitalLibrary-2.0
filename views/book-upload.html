@@ -20,7 +20,7 @@
         <div>
           <p class="eyebrow">Управление книгами</p>
           <h1>Загрузить EPUB</h1>
-          <p class="page-description">Загрузите файл книги, чтобы добавить его метаданные и содержимое в каталог.</p>
+          <p class="page-description">Загрузите EPUB, чтобы проверить извлечённые данные перед сохранением книги.</p>
         </div>
       </section>
       <section class="upload-panel" aria-label="Форма загрузки EPUB">
@@ -30,7 +30,7 @@
           <input id="epub" class="upload-file-input" type="file" name="epub" accept=".epub,application/epub+zip" required>
           <p class="upload-note">EPUB · до {{maxFileSizeMb}} МБ</p>
           <p class="form-error" role="alert">{{error}}</p>
-          <button class="primary-button" type="submit">Загрузить книгу</button>
+          <button class="primary-button" type="submit">Проверить EPUB</button>
         </form>
         <a class="upload-back" href="/manage-books">Назад к управлению книгами</a>
       </section>

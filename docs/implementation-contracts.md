@@ -22,11 +22,15 @@ Digital Library server scaffold.
   signed sessions with the user's role.
 - The desktop frontend is served by the Fastify app at `/login`, `/`,
   `/my-requests`, `/requests`, `/books/:bookId/edit`, and
-  `/manage-books/upload`; shared CSS and JavaScript are served from `/assets/`
-  and copied into the production build.
+  `/manage-books/upload` and `/manage-books/review/:draftId`; shared CSS and
+  JavaScript are served from `/assets/` and copied into the production build.
 - Book metadata is stored in `books` (`title`, `author`, `year`, `description`,
   and `tags`). Librarians edit those fields at `/books/:bookId/edit`; requests
   use the existing signed-in session and session-bound CSRF token.
+- EPUB imports are parsed before any catalog rows are created. Extracted
+  metadata and content are stored in session-bound upload-draft tables for one
+  hour; the explicit review save writes the book and its content atomically,
+  while cancellation or expiry removes the draft.
 - The standalone `frontend/index.html` remains a local-only demonstration
   shell; product UI routes use server-rendered templates and existing backend
   behavior.

@@ -36,6 +36,7 @@ test(
         { id: "002_books" },
         { id: "003_requests" },
         { id: "004_request_fulfillment" },
+        { id: "005_book_upload_drafts" },
       ]);
       assert.deepEqual(secondMigrations.rows, firstMigrations.rows);
       assert.deepEqual(
@@ -48,6 +49,21 @@ test(
       assert.deepEqual(
         requestColumns.rows.map(({ column_name }) => column_name),
         ["id", "author_id", "message", "status", "created_at", "book_id"],
+      );
+      const uploadDraftTables = await database.pool.query<{ table_name: string }>(
+        `SELECT table_name FROM information_schema.tables
+         WHERE table_schema = 'public'
+           AND table_name LIKE 'book_upload_draft%'
+         ORDER BY table_name`,
+      );
+      assert.deepEqual(
+        uploadDraftTables.rows.map(({ table_name }) => table_name),
+        [
+          "book_upload_draft_images",
+          "book_upload_draft_sections",
+          "book_upload_draft_toc",
+          "book_upload_drafts",
+        ],
       );
     } finally {
       await database.close();

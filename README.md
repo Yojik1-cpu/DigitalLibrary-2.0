@@ -65,11 +65,14 @@ reader request submission/history, and librarian request moderation. Requests
 move from pending into work or rejection; librarians can fulfill an in-progress
 request by entering the ID of an existing catalog book. Librarians can edit
 book title, author, year, description, and tags at `/books/:bookId/edit`, and
-upload EPUB files at `/manage-books/upload`; the app validates and parses the
-archive, then stores book metadata, sanitized section content, the table of
-contents, and supported local images in the database. EPUB reading and
-registration/account creation are outside the current product flow. The source
-EPUB archive is not retained. The migration integration test requires a
+upload EPUB files at `/manage-books/upload`; after validation and parsing,
+librarians review and can edit the extracted metadata at
+`/manage-books/review/:draftId`. A book and its sanitized section content, table
+of contents, and supported local images enter the catalog only after the
+librarian explicitly saves. Review drafts are server-stored, bound to the
+current session, and expire after one hour; the source EPUB archive is not
+retained. EPUB reading and registration/account creation are outside the
+current product flow. The migration integration test requires a
 `TEST_DATABASE_URL` that differs from `DATABASE_URL`; without it the test is
 reported as skipped rather than touching the development database.
 
@@ -93,10 +96,11 @@ Run checks with `npm.cmd run typecheck` and `npm.cmd test`.
 
 The desktop product pages are server-rendered at `/login`, `/`, `/books/:bookId`,
 `/books/:bookId/edit`, `/books/:bookId/read`, `/my-requests`, `/my-library`,
-`/requests`, `/manage-books`, and `/manage-books/upload`. Librarians can edit
-book metadata and upload EPUB files from the integrated interface. Styles and
-login/sign-out interactions are served by the same app; no separate frontend
-server is needed. The standalone
+`/requests`, `/manage-books`, `/manage-books/upload`, and
+`/manage-books/review/:draftId`. Librarians can edit book metadata and review
+EPUB metadata before explicitly saving an upload from the integrated
+interface. Styles and login/sign-out interactions are served by the same app;
+no separate frontend server is needed. The standalone
 `frontend/index.html` remains a local-only demonstration shell and is not the
 authenticated product UI.
 
