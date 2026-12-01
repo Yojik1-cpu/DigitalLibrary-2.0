@@ -11,6 +11,7 @@ import { registerCatalogRoutes } from "./routes/catalog.js";
 import { registerFrontendAssetRoutes } from "./routes/frontend-assets.js";
 import { registerLibrarianRequestsRoutes } from "./routes/requests-librarian.js";
 import { registerReaderRequestsRoutes } from "./routes/requests-reader.js";
+import { registerSectionPlaceholderRoutes } from "./routes/section-placeholders.js";
 
 export type AppOptions = Omit<Partial<AuthRouteOptions>, "database"> & {
   database?: BookDeleteDatabase;
@@ -47,6 +48,7 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
   registerBookDeleteRoutes(app, { database, sessionSecret });
   registerLibrarianRequestsRoutes(app, { database, sessionSecret });
   registerReaderRequestsRoutes(app, { database, sessionSecret });
+  registerSectionPlaceholderRoutes(app, { database, sessionSecret });
   app.get("/health", async () => ({
     status: "ok",
   }));

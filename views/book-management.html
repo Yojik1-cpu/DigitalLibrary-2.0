@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Управление книгами · Digital Library</title>
+    <link rel="stylesheet" href="/assets/library.css">
+    <script src="/assets/library.js" defer></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="topbar">
+        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span>Digital Library</span></a>
+        <nav class="site-navigation" aria-label="Main navigation">{{navigation}}</nav>
+        {{account}}
+      </div>
+    </header>
+    <main class="page">
+      <section class="page-heading">
+        <div>
+          <p class="eyebrow">Рабочее пространство библиотекаря</p>
+          <h1>Управление книгами</h1>
+          <p class="page-description">Раздел управления библиотечным каталогом.</p>
+        </div>
+      </section>
+      <section class="placeholder-card" aria-labelledby="placeholder-title">
+        <span class="empty-icon" aria-hidden="true">□</span>
+        <h2 id="placeholder-title">Инструменты управления пока не подключены</h2>
+        <p>Сейчас можно просматривать каталог и удалять книги. Добавление и редактирование книг пока недоступны.</p>
+        <a class="text-button" href="/">Открыть каталог</a>
+      </section>
+    </main>
+  </body>
+</html>

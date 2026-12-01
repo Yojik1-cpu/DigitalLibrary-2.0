@@ -12,6 +12,7 @@ function databaseFor(
   role: Role,
   includePendingRequest = false,
   includeFulfilledRequest = false,
+  includeReadBook = true,
 ): Queryable {
   return {
     async query<Row>(sql: string): Promise<{ rows: Row[]; rowCount: number }> {
@@ -19,6 +20,14 @@ function databaseFor(
         return {
           rows: [{ id: "42", login: "test-user", role }] as Row[],
           rowCount: 1,
+        };
+      }
+      if (sql.includes("FROM books WHERE id = $1")) {
+        return {
+          rows: includeReadBook
+            ? ([{ id: "7", title: "A <safe> book" }] as Row[])
+            : [],
+          rowCount: includeReadBook ? 1 : 0,
         };
       }
       if (sql.includes("FROM books")) {
@@ -96,6 +105,10 @@ test("server pages use integrated styles and role-aware application navigation",
     database: databaseFor("reader", false, true),
     sessionSecret,
   });
+  const missingBookReaderApp = buildApp({
+    database: databaseFor("reader", false, false, false),
+    sessionSecret,
+  });
 
   try {
     const login = await readerApp.inject({ method: "GET", url: "/login" });
@@ -154,7 +167,37 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.match(bookCard.body, /aria-current="page">Каталог/);
     assert.match(bookCard.body, /Вернуться в каталог/);
     assert.match(bookCard.body, /Opening chapter/);
-    assert.doesNotMatch(bookCard.body, /\/reader\//);
+    assert.match(bookCard.body, /href="\/books\/7\/read">Перейти к странице чтения/);
+
+    const readingPlaceholder = await readerApp.inject({
+      method: "GET",
+      url: "/books/7/read",
+      headers: { cookie: readerCookie },
+    });
+    assert.equal(readingPlaceholder.statusCode, 200);
+    assert.match(readingPlaceholder.body, /Чтение пока недоступно/);
+    assert.match(readingPlaceholder.body, /A &lt;safe&gt; book/);
+    assert.doesNotMatch(readingPlaceholder.body, /A <safe> book/);
+    assert.match(readingPlaceholder.body, /href="\/books\/7">Вернуться к карточке/);
+
+    const missingBookPlaceholder = await missingBookReaderApp.inject({
+      method: "GET",
+      url: "/books/999/read",
+      headers: { cookie: readerCookie },
+    });
+    assert.equal(missingBookPlaceholder.statusCode, 404);
+    const invalidBookPlaceholder = await readerApp.inject({
+      method: "GET",
+      url: "/books/not-a-number/read",
+      headers: { cookie: readerCookie },
+    });
+    assert.equal(invalidBookPlaceholder.statusCode, 404);
+    const oversizedBookPlaceholder = await readerApp.inject({
+      method: "GET",
+      url: "/books/9223372036854775808/read",
+      headers: { cookie: readerCookie },
+    });
+    assert.equal(oversizedBookPlaceholder.statusCode, 404);
 
     const myRequests = await readerApp.inject({
       method: "GET",
@@ -166,6 +209,22 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.match(myRequests.body, /name="_csrf"/);
     assert.match(myRequests.body, /Вы ещё не отправляли заявки/);
     assert.doesNotMatch(myRequests.body, /site-footer|Ваша библиотека всегда рядом/);
+
+    const myLibrary = await readerApp.inject({
+      method: "GET",
+      url: "/my-library",
+      headers: { cookie: readerCookie },
+    });
+    assert.equal(myLibrary.statusCode, 200);
+    assert.match(myLibrary.body, /aria-current="page">Моя полка/);
+    assert.match(myLibrary.body, /Раздел пока не подключён/);
+    assert.match(myLibrary.body, /Сохранение книг и история чтения пока недоступны/);
+    const librarianOnReaderShelf = await librarianApp.inject({
+      method: "GET",
+      url: "/my-library",
+      headers: { cookie: cookieFor() },
+    });
+    assert.equal(librarianOnReaderShelf.statusCode, 403);
 
     const fulfilledRequests = await fulfilledReaderApp.inject({
       method: "GET",
@@ -187,6 +246,7 @@ test("server pages use integrated styles and role-aware application navigation",
     });
     assert.equal(librarianCatalog.statusCode, 200);
     assert.match(librarianCatalog.body, /href="\/requests"/);
+    assert.match(librarianCatalog.body, /href="\/manage-books">Управление книгами/);
     assert.match(librarianCatalog.body, /data-confirm="Удалить эту книгу\?/);
     assert.match(
       librarianCatalog.body,
@@ -210,6 +270,21 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.match(moderation.body, /name="_csrf"/);
     assert.doesNotMatch(moderation.body, /site-footer|Ваша библиотека всегда рядом/);
 
+    const management = await librarianApp.inject({
+      method: "GET",
+      url: "/manage-books",
+      headers: { cookie: cookieFor() },
+    });
+    assert.equal(management.statusCode, 200);
+    assert.match(management.body, /aria-current="page">Управление книгами/);
+    assert.match(management.body, /Добавление и редактирование книг пока недоступны/);
+    const readerOnManagement = await readerApp.inject({
+      method: "GET",
+      url: "/manage-books",
+      headers: { cookie: readerCookie },
+    });
+    assert.equal(readerOnManagement.statusCode, 403);
+
     const emptyModeration = await emptyLibrarianApp.inject({
       method: "GET",
       url: "/requests",
@@ -222,5 +297,6 @@ test("server pages use integrated styles and role-aware application navigation",
     await librarianApp.close();
     await emptyLibrarianApp.close();
     await fulfilledReaderApp.close();
+    await missingBookReaderApp.close();
   }
 });

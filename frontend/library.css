@@ -85,6 +85,10 @@ h1, h2, p { margin-top: 0; }
 .empty-icon { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 10px; background: #f4f4f6; color: #9b9ba0; font-size: 1.4rem; }
 .text-button { padding: 7px 12px; border: 1px solid var(--line); border-radius: 5px; color: var(--ink); font-size: .75rem; }
 .text-button:hover { background: #f7f7f7; }
+.placeholder-card { min-height: 260px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding: 32px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
+.placeholder-card h2 { margin: 16px 0 7px; font-size: 1rem; letter-spacing: -.02em; }
+.placeholder-card p { max-width: 580px; margin-bottom: 18px; color: var(--muted); font-size: .82rem; line-height: 1.6; }
+.book-reader-link { display: inline-flex; margin-top: 24px; }
 
 .request-layout { display: grid; grid-template-columns: minmax(270px, .72fr) minmax(0, 1.28fr); align-items: start; gap: 28px; }
 .request-composer, .request-history, .moderation-section { padding: 22px 24px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }

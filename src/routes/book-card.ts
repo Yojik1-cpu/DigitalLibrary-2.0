@@ -85,6 +85,7 @@ function cardMarkup(
         ${tagsMarkup(book.tags)}
       </div>
     </div>
+    <a class="text-button book-reader-link" href="/books/${escapeHtml(book.id)}/read">Перейти к странице чтения</a>
     ${contentsMarkup(contents)}
   </article>`;
 }

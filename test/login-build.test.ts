@@ -16,6 +16,12 @@ function databaseFor(role: Role): Queryable {
           rowCount: 1,
         };
       }
+      if (sql.includes("FROM books WHERE id = $1")) {
+        return {
+          rows: [{ id: "1", title: "Compiled book" }] as Row[],
+          rowCount: 1,
+        };
+      }
       return { rows: [], rowCount: 0 };
     },
   };
@@ -27,6 +33,9 @@ test("production build includes server templates and frontend assets", async () 
   await assert.doesNotReject(access("dist/views/my-requests.html"));
   await assert.doesNotReject(access("dist/views/requests.html"));
   await assert.doesNotReject(access("dist/views/card.html"));
+  await assert.doesNotReject(access("dist/views/my-library.html"));
+  await assert.doesNotReject(access("dist/views/book-management.html"));
+  await assert.doesNotReject(access("dist/views/book-reader-placeholder.html"));
   await assert.doesNotReject(access("dist/frontend/library.css"));
   await assert.doesNotReject(access("dist/frontend/library.js"));
 });
@@ -70,6 +79,14 @@ test("compiled routes serve the frontend and their copied page templates", async
     });
     assert.equal(catalog.statusCode, 200);
     assert.match(catalog.body, /В каталоге пока нет книг/);
+    const reading = await readerApp.inject({
+      method: "GET",
+      url: "/books/1/read",
+      headers: { cookie: readerCookie },
+    });
+    assert.equal(reading.statusCode, 200);
+    assert.match(reading.body, /Compiled book/);
+    assert.match(reading.body, /Чтение пока недоступно/);
     const requests = await readerApp.inject({
       method: "GET",
       url: "/my-requests",
@@ -77,6 +94,13 @@ test("compiled routes serve the frontend and their copied page templates", async
     });
     assert.equal(requests.statusCode, 200);
     assert.match(requests.body, /Вы ещё не отправляли заявки/);
+    const myLibrary = await readerApp.inject({
+      method: "GET",
+      url: "/my-library",
+      headers: { cookie: readerCookie },
+    });
+    assert.equal(myLibrary.statusCode, 200);
+    assert.match(myLibrary.body, /Раздел пока не подключён/);
 
     const moderation = await librarianApp.inject({
       method: "GET",
@@ -85,6 +109,13 @@ test("compiled routes serve the frontend and their copied page templates", async
     });
     assert.equal(moderation.statusCode, 200);
     assert.match(moderation.body, /Новых заявок нет/);
+    const bookManagement = await librarianApp.inject({
+      method: "GET",
+      url: "/manage-books",
+      headers: { cookie: `dl_session=${librarianToken}` },
+    });
+    assert.equal(bookManagement.statusCode, 200);
+    assert.match(bookManagement.body, /Управление книгами/);
   } finally {
     await readerApp.close();
     await librarianApp.close();

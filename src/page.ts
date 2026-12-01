@@ -1,7 +1,12 @@
 import { renderTemplate } from "./views.js";
 import type { Role } from "./auth.js";
 
-export type PageRoute = "catalog" | "my-requests" | "requests";
+export type PageRoute =
+  | "catalog"
+  | "my-requests"
+  | "requests"
+  | "my-library"
+  | "book-management";
 
 export function renderApplicationPage(
   template: string,
@@ -9,13 +14,23 @@ export function renderApplicationPage(
   role: Role,
   activeRoute: PageRoute,
 ): string {
-  const destination =
+  const destinations =
     role === "reader"
-      ? { href: "/my-requests", label: "Мои заявки", route: "my-requests" }
-      : { href: "/requests", label: "Модерация", route: "requests" };
+      ? [
+          { href: "/my-requests", label: "Мои заявки", route: "my-requests" },
+          { href: "/my-library", label: "Моя полка", route: "my-library" },
+        ]
+      : [
+          { href: "/requests", label: "Заявки", route: "requests" },
+          {
+            href: "/manage-books",
+            label: "Управление книгами",
+            route: "book-management",
+          },
+        ];
   const navigation = [
     { href: "/", label: "Каталог", route: "catalog" },
-    destination,
+    ...destinations,
   ]
     .map(
       (item) =>

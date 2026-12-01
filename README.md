@@ -88,10 +88,13 @@ Run checks with `npm run typecheck` and `npm test`.
 ## Frontend
 
 The desktop product pages are server-rendered at `/login`, `/`, `/books/:bookId`,
-`/my-requests`, and `/requests`. Their styles and login/sign-out interactions
-are served by the same app; no separate frontend server is needed. The
-standalone `frontend/index.html` remains a local-only demonstration shell and
-is not the authenticated product UI.
+`/books/:bookId/read`, `/my-requests`, `/my-library`, `/requests`, and
+`/manage-books`. The reading, personal shelf, and book-management pages clearly
+mark unavailable features as placeholders; they do not enable reading, saving,
+importing, or editing books. Their styles and login/sign-out interactions are
+served by the same app; no separate frontend server is needed. The standalone
+`frontend/index.html` remains a local-only demonstration shell and is not the
+authenticated product UI.
 
 Run `npm run frontend:typecheck` to type-check the standalone shell's frontend
 contract.
