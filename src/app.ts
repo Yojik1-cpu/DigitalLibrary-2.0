@@ -4,6 +4,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { Pool } from "pg";
 import { registerAuthRoutes, type AuthRouteOptions } from "./routes/auth.js";
 import { registerBookCardRoutes } from "./routes/book-card.js";
+import { registerBookMetadataEditRoutes } from "./routes/book-metadata-edit.js";
 import { registerBookUploadRoutes } from "./routes/book-upload.js";
 import {
   registerBookDeleteRoutes,
@@ -60,6 +61,7 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
   registerFrontendAssetRoutes(app);
   registerCatalogRoutes(app, { database, sessionSecret });
   registerBookCardRoutes(app, { database, sessionSecret });
+  registerBookMetadataEditRoutes(app, { database, sessionSecret });
   registerBookDeleteRoutes(app, { database, sessionSecret });
   registerBookUploadRoutes(app, {
     database,

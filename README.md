@@ -9,7 +9,7 @@ then switch to the integration branch:
 git clone https://github.com/Yojik1-cpu/DigitalLibrary-2.0.git
 Set-Location DigitalLibrary-2.0
 git switch feature/integration-foundation
-npm install
+npm.cmd ci
 ```
 
 Start PostgreSQL and configure the backend connection:
@@ -18,7 +18,7 @@ Start PostgreSQL and configure the backend connection:
 docker compose up -d postgres
 $env:DATABASE_URL = "postgres://digital_library:digital_library@127.0.0.1:5432/digital_library"
 $env:SESSION_SECRET = "local-development-secret"
-npm run migrate
+npm.cmd run migrate
 docker compose exec postgres psql -U digital_library -d digital_library -c "\dt"
 ```
 
@@ -29,10 +29,10 @@ in the database that was actually migrated.
 Run the checks and build:
 
 ```powershell
-npm test
-npm run typecheck
-npm run frontend:typecheck
-npm run build
+npm.cmd test
+npm.cmd run typecheck
+npm.cmd run frontend:typecheck
+npm.cmd run build
 ```
 
 For the PostgreSQL-backed migration test, start the isolated database and set
@@ -41,14 +41,14 @@ its connection URL before running the suite:
 ```powershell
 docker compose up -d postgres-test
 $env:TEST_DATABASE_URL = "postgres://digital_library:digital_library@127.0.0.1:5433/digital_library_test"
-npm test
+npm.cmd test
 ```
 
 Start the backend on port 3100 and verify it:
 
 ```powershell
 $env:PORT = "3100"
-npm run dev
+npm.cmd run dev
 ```
 
 With the server running, use `http://127.0.0.1:3100/health` for the health
@@ -56,29 +56,30 @@ check and `http://127.0.0.1:3100/login` for the integrated desktop interface.
 After signing in, readers use `/` and `/my-requests`; librarians use `/` and
 `/requests`. Stop PostgreSQL when finished with `docker compose down`.
 
-To view the frontend demonstration shell separately, run `npx serve frontend`
+To view the frontend demonstration shell separately, run `npx.cmd serve frontend`
 and open the URL it prints, or open `frontend/index.html` directly.
 
 The app currently supports sign-in/session/logout, catalog browsing and
 sorting, book details and table of contents, librarian-only book deletion,
 reader request submission/history, and librarian request moderation. Requests
 move from pending into work or rejection; librarians can fulfill an in-progress
-request by entering the ID of an existing catalog book. EPUB reading,
-registration/account creation, and editing metadata are not available.
-Librarians can upload EPUB files at `/manage-books/upload`; the app validates
-and parses the archive, then stores book metadata, sanitized section content,
-the table of contents, and supported local images in the database. The source
+request by entering the ID of an existing catalog book. Librarians can edit
+book title, author, year, description, and tags at `/books/:bookId/edit`, and
+upload EPUB files at `/manage-books/upload`; the app validates and parses the
+archive, then stores book metadata, sanitized section content, the table of
+contents, and supported local images in the database. EPUB reading and
+registration/account creation are outside the current product flow. The source
 EPUB archive is not retained. The migration integration test requires a
 `TEST_DATABASE_URL` that differs from `DATABASE_URL`; without it the test is
 reported as skipped rather than touching the development database.
 
 ## Backend
 
-Install dependencies with `npm ci`. Copy `.env.example` to `.env`, set
+Install dependencies with `npm.cmd ci`. Copy `.env.example` to `.env`, set
 `DATABASE_URL` and `SESSION_SECRET`, then start PostgreSQL with
-`docker compose up -d postgres`. Apply migrations with `npm run migrate`.
-Start the backend with `npm run dev` or build and run it with
-`npm run build && npm start`; the health check is available at
+`docker compose up -d postgres`. Apply migrations with `npm.cmd run migrate`.
+Start the backend with `npm.cmd run dev`, or run `npm.cmd run build` followed
+by `npm.cmd start`; the health check is available at
 `http://127.0.0.1:3000/health`.
 
 For integration tests, start the isolated test server with
@@ -86,19 +87,18 @@ For integration tests, start the isolated test server with
 connection URL. Each test creates and drops its own temporary PostgreSQL
 database, so test data is not shared between test cases or with development.
 
-Run checks with `npm run typecheck` and `npm test`.
+Run checks with `npm.cmd run typecheck` and `npm.cmd test`.
 
 ## Frontend
 
 The desktop product pages are server-rendered at `/login`, `/`, `/books/:bookId`,
-`/books/:bookId/read`, `/my-requests`, `/my-library`, `/requests`, and
-`/manage-books` and `/manage-books/upload`. The reading and personal shelf pages
-clearly mark unavailable features as placeholders. Book management provides
-the librarian-only EPUB upload flow; it does not enable reading, saving, or
-editing books. Their styles and login/sign-out interactions are served by the
-same app; no separate frontend server is needed. The standalone
+`/books/:bookId/edit`, `/books/:bookId/read`, `/my-requests`, `/my-library`,
+`/requests`, `/manage-books`, and `/manage-books/upload`. Librarians can edit
+book metadata and upload EPUB files from the integrated interface. Styles and
+login/sign-out interactions are served by the same app; no separate frontend
+server is needed. The standalone
 `frontend/index.html` remains a local-only demonstration shell and is not the
 authenticated product UI.
 
-Run `npm run frontend:typecheck` to type-check the standalone shell's frontend
+Run `npm.cmd run frontend:typecheck` to type-check the standalone shell's frontend
 contract.

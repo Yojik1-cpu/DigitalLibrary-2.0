@@ -118,6 +118,7 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.match(login.body, /data-login-form/);
     assert.match(login.body, /Добро пожаловать в вашу цифровую библиотеку/);
     assert.match(login.body, /class="welcome-book"/);
+    assert.match(login.body, /class="login-welcome"/);
     assert.match(login.body, /name="login"/);
     assert.match(login.body, /name="password"/);
     assert.match(login.body, /method="post" action="\/login"/);
@@ -137,6 +138,8 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.equal(css.headers["content-type"], "text/css; charset=utf-8");
     assert.match(css.body, /\.catalog-grid/);
     assert.match(css.body, /@media \(min-width: 901px\)/);
+    assert.match(css.body, /\.book-cover:focus-visible/);
+    assert.match(css.body, /\.login-intro \{[^}]*align-items: center/);
     assert.doesNotMatch(css.body, /@media\s*\(\s*max-width:/);
     assert.match(js.body, /data-login-form/);
 
@@ -150,8 +153,11 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.match(readerCatalog.body, /href="\/my-requests"/);
     assert.doesNotMatch(readerCatalog.body, /data-confirm=/);
     assert.match(readerCatalog.body, /A &lt;safe&gt; book/);
+    assert.match(
+      readerCatalog.body,
+      /<a class="book-cover cover-\d+" href="\/books\/7" aria-label="Открыть карточку книги: A &lt;safe&gt; book">/,
+    );
     assert.match(readerCatalog.body, /A &amp; B/);
-    assert.match(readerCatalog.body, /Откройте карточку книги/);
     assert.doesNotMatch(readerCatalog.body, /Выберите книгу для чтения/);
     assert.match(readerCatalog.body, /aria-current="page"/);
     assert.doesNotMatch(readerCatalog.body, /site-footer|Ваша библиотека всегда рядом/);
@@ -167,7 +173,19 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.match(bookCard.body, /aria-current="page">Каталог/);
     assert.match(bookCard.body, /Вернуться в каталог/);
     assert.match(bookCard.body, /Opening chapter/);
-    assert.match(bookCard.body, /href="\/books\/7\/read">Перейти к странице чтения/);
+    assert.doesNotMatch(bookCard.body, /edit-book-link|Редактировать/);
+    assert.doesNotMatch(bookCard.body, /book-reader-link/);
+
+    const librarianBookCard = await librarianApp.inject({
+      method: "GET",
+      url: "/books/7",
+      headers: { cookie: cookieFor() },
+    });
+    assert.equal(librarianBookCard.statusCode, 200);
+    assert.match(
+      librarianBookCard.body,
+      /href="\/books\/7\/edit">Редактировать/,
+    );
 
     const readingPlaceholder = await readerApp.inject({
       method: "GET",
@@ -175,10 +193,10 @@ test("server pages use integrated styles and role-aware application navigation",
       headers: { cookie: readerCookie },
     });
     assert.equal(readingPlaceholder.statusCode, 200);
-    assert.match(readingPlaceholder.body, /Чтение пока недоступно/);
     assert.match(readingPlaceholder.body, /A &lt;safe&gt; book/);
     assert.doesNotMatch(readingPlaceholder.body, /A <safe> book/);
     assert.match(readingPlaceholder.body, /href="\/books\/7">Вернуться к карточке/);
+    assert.doesNotMatch(readingPlaceholder.body, /недоступно|не подключено/);
 
     const missingBookPlaceholder = await missingBookReaderApp.inject({
       method: "GET",
@@ -217,8 +235,7 @@ test("server pages use integrated styles and role-aware application navigation",
     });
     assert.equal(myLibrary.statusCode, 200);
     assert.match(myLibrary.body, /aria-current="page">Моя полка/);
-    assert.match(myLibrary.body, /Раздел пока не подключён/);
-    assert.match(myLibrary.body, /Сохранение книг и история чтения пока недоступны/);
+    assert.doesNotMatch(myLibrary.body, /недоступно|не подключён/);
     const librarianOnReaderShelf = await librarianApp.inject({
       method: "GET",
       url: "/my-library",
@@ -278,7 +295,8 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.equal(management.statusCode, 200);
     assert.match(management.body, /aria-current="page">Управление книгами/);
     assert.match(management.body, /href="\/manage-books\/upload"/);
-    assert.match(management.body, /Исходный EPUB-файл не хранится/);
+    assert.match(management.body, /Добавить книгу/);
+    assert.doesNotMatch(management.body, /недоступно|не подключён/);
     const uploadPage = await librarianApp.inject({
       method: "GET",
       url: "/manage-books/upload",

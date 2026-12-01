@@ -33,6 +33,7 @@ test("production build includes server templates and frontend assets", async () 
   await assert.doesNotReject(access("dist/views/my-requests.html"));
   await assert.doesNotReject(access("dist/views/requests.html"));
   await assert.doesNotReject(access("dist/views/card.html"));
+  await assert.doesNotReject(access("dist/views/book-metadata-edit.html"));
   await assert.doesNotReject(access("dist/views/my-library.html"));
   await assert.doesNotReject(access("dist/views/book-management.html"));
   await assert.doesNotReject(access("dist/views/book-reader-placeholder.html"));
@@ -86,7 +87,7 @@ test("compiled routes serve the frontend and their copied page templates", async
     });
     assert.equal(reading.statusCode, 200);
     assert.match(reading.body, /Compiled book/);
-    assert.match(reading.body, /Чтение пока недоступно/);
+    assert.doesNotMatch(reading.body, /недоступно|не подключено/);
     const requests = await readerApp.inject({
       method: "GET",
       url: "/my-requests",
@@ -100,7 +101,7 @@ test("compiled routes serve the frontend and their copied page templates", async
       headers: { cookie: readerCookie },
     });
     assert.equal(myLibrary.statusCode, 200);
-    assert.match(myLibrary.body, /Раздел пока не подключён/);
+    assert.doesNotMatch(myLibrary.body, /недоступно|не подключён/);
 
     const moderation = await librarianApp.inject({
       method: "GET",

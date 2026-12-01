@@ -21,20 +21,24 @@ Digital Library server scaffold.
 - PostgreSQL migrations create the users table, and authentication exposes
   signed sessions with the user's role.
 - The desktop frontend is served by the Fastify app at `/login`, `/`,
-  `/my-requests`, and `/requests`; shared CSS and JavaScript are served from
-  `/assets/` and copied into the production build.
+  `/my-requests`, `/requests`, `/books/:bookId/edit`, and
+  `/manage-books/upload`; shared CSS and JavaScript are served from `/assets/`
+  and copied into the production build.
+- Book metadata is stored in `books` (`title`, `author`, `year`, `description`,
+  and `tags`). Librarians edit those fields at `/books/:bookId/edit`; requests
+  use the existing signed-in session and session-bound CSRF token.
 - The standalone `frontend/index.html` remains a local-only demonstration
   shell; product UI routes use server-rendered templates and existing backend
   behavior.
 
-## Explicitly out of scope for this stage
+## Product scope
 
-Catalog search, EPUB import and processing, a full EPUB reader, and metadata
-editing are not included.
+Metadata editing and librarian EPUB import are implemented on the integrated
+desktop pages. Catalog search and a full EPUB reader remain outside the current
+product flow.
 
 ## Open decisions
 
 - API versioning, error response shape, and request validation policy.
-- Catalog metadata model and EPUB storage/processing strategy.
 - Frontend framework and hosting beyond the current Fastify-rendered pages.
 - Production observability, deployment topology, and secret management.

@@ -28,7 +28,7 @@
           <input type="hidden" name="_csrf" value="{{csrfToken}}">
           <label for="epub">Файл книги</label>
           <input id="epub" class="upload-file-input" type="file" name="epub" accept=".epub,application/epub+zip" required>
-          <p class="upload-note">Формат EPUB · максимальный размер {{maxFileSizeMb}} МБ. Книга сохранится по метаданным и содержимому файла; оригинальный архив не хранится.</p>
+          <p class="upload-note">EPUB · до {{maxFileSizeMb}} МБ</p>
           <p class="form-error" role="alert">{{error}}</p>
           <button class="primary-button" type="submit">Загрузить книгу</button>
         </form>

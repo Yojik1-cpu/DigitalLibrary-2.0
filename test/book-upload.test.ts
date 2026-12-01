@@ -97,7 +97,7 @@ test(
       assert.match(librarianPage.body, /enctype="multipart\/form-data"/);
       assert.match(librarianPage.body, /name="_csrf"/);
       assert.match(librarianPage.body, /32 МБ/);
-      assert.match(librarianPage.body, /оригинальный архив не хранится/);
+      assert.doesNotMatch(librarianPage.body, /оригинальный архив не хранится/);
 
       const files: MultipartFile[] = [
         { filename: "sample.epub", bytes: sampleEpub() },

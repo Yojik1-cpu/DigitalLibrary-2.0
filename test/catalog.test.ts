@@ -10,7 +10,9 @@ const databaseUrl = process.env.TEST_DATABASE_URL;
 const sessionSecret = "catalog-test-secret";
 
 function bookIds(html: string): string[] {
-  return [...html.matchAll(/href="\/books\/(\d+)"/g)].map((match) => match[1]);
+  return [...html.matchAll(/<a class="book-title" href="\/books\/(\d+)"/g)].map(
+    (match) => match[1],
+  );
 }
 
 test(
@@ -99,6 +101,24 @@ test(
       assert.match(
         alphabetical.body,
         new RegExp(`<a class="book-title" href="/books/${zebraId}">Zebra</a>`),
+      );
+      assert.match(
+        alphabetical.body,
+        new RegExp(
+          `<a class="book-cover cover-\\d+" href="/books/${zebraId}" aria-label="Открыть карточку книги: Zebra">`,
+        ),
+      );
+      const coverLinks = [
+        ...alphabetical.body.matchAll(
+          /<a class="book-cover[^>]*>[\s\S]*?<\/a>/g,
+        ),
+      ];
+      assert.equal(coverLinks.length, 4);
+      assert.ok(
+        coverLinks.every(([link]) => {
+          const contents = link.slice(link.indexOf(">") + 1, link.lastIndexOf("</a>"));
+          return !/<(?:a|button|form)\b/i.test(contents);
+        }),
       );
       assert.doesNotMatch(alphabetical.body, /class="empty-state"/);
       assert.match(alphabetical.body, /Tom &amp; Jerry/);

@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FastifyInstance, FastifyReply } from "fastify";
-import type { Queryable } from "../auth.js";
+import type { Queryable, Role } from "../auth.js";
 import { isHttpError, requireUser } from "../http/access.js";
 import { renderApplicationPage } from "../page.js";
 import { escapeHtml } from "../views.js";
@@ -66,12 +66,21 @@ function contentsMarkup(entries: readonly TocRow[]): string {
 function cardMarkup(
   book: BookRow,
   contents: readonly TocRow[],
+  role: Role,
+  updated: boolean,
 ): string {
   const numericId = Number.parseInt(book.id, 10);
   const coverVariant = Number.isSafeInteger(numericId)
     ? Math.abs(numericId) % 6
     : 0;
   const year = book.year === null ? "" : `<p class="year">${escapeHtml(String(book.year))}</p>`;
+  const editLink =
+    role === "librarian"
+      ? `<a class="text-button edit-book-link" href="/books/${escapeHtml(book.id)}/edit">Редактировать</a>`
+      : "";
+  const updatedNotice = updated
+    ? `<p class="form-success" role="status">Изменения сохранены.</p>`
+    : "";
   return `<article class="book-detail">
     <a class="text-button book-back" href="/">Вернуться в каталог</a>
     <div class="book-summary">
@@ -83,9 +92,10 @@ function cardMarkup(
         ${year}
         ${paragraph("description", book.description)}
         ${tagsMarkup(book.tags)}
+        ${updatedNotice}
+        ${editLink}
       </div>
     </div>
-    <a class="text-button book-reader-link" href="/books/${escapeHtml(book.id)}/read">Перейти к странице чтения</a>
     ${contentsMarkup(contents)}
   </article>`;
 }
@@ -98,7 +108,10 @@ export function registerBookCardRoutes(
   app: FastifyInstance,
   options: BookCardRouteOptions,
 ): void {
-  app.get<{ Params: { bookId: string } }>("/books/:bookId", async (request, reply) => {
+  app.get<{
+    Params: { bookId: string };
+    Querystring: { updated?: string };
+  }>("/books/:bookId", async (request, reply) => {
     const access = await requireUser(request, options);
     if (isHttpError(access)) {
       return reply.redirect("/login");
@@ -130,7 +143,15 @@ export function registerBookCardRoutes(
     const template = await readFile(templatePath, "utf8");
     reply.type("text/html; charset=utf-8");
     return renderApplicationPage(
-      template.replace("{{card}}", cardMarkup(book, contents.rows)),
+      template.replace(
+        "{{card}}",
+        cardMarkup(
+          book,
+          contents.rows,
+          access.user.role,
+          request.query.updated === "1" && access.user.role === "librarian",
+        ),
+      ),
       {},
       access.user.role,
       "catalog",

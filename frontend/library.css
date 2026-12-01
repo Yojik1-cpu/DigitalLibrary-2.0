@@ -1,3 +1,5 @@
+.book-cover { display: block; color: inherit; text-decoration: none; }
+
 @media (min-width: 901px) {
 :root {
   color-scheme: light;
@@ -51,6 +53,7 @@ h1, h2, p { margin-top: 0; }
 .book-cover { position: relative; width: 100%; aspect-ratio: .76; display: block; overflow: hidden; padding: 12px; border-radius: 4px; color: #242424; box-shadow: 0 2px 6px #00000012; }
 .book-cover > span { position: relative; z-index: 1; display: block; max-width: 100%; font-size: clamp(.72rem, .9vw, .93rem); font-weight: 700; line-height: 1.12; overflow-wrap: anywhere; }
 .book-cover:hover { filter: brightness(.98); }
+.book-cover:focus-visible { outline: 3px solid #353638; outline-offset: 3px; }
 .cover-0 { background: radial-gradient(ellipse at 92% 104%, #e88776 0 45%, transparent 46%), radial-gradient(ellipse at 0% 104%, #f1a08f 0 62%, transparent 63%), #fff3e9; }
 .cover-1 { background: radial-gradient(ellipse at 100% 110%, #6aa9c5 0 46%, transparent 47%), radial-gradient(ellipse at 0% 107%, #8cc0d4 0 63%, transparent 64%), #eaf5f8; }
 .cover-2 { background: radial-gradient(ellipse at 100% 110%, #a88bc9 0 47%, transparent 48%), radial-gradient(ellipse at 0% 105%, #c1a8da 0 63%, transparent 64%), #f5effa; }
@@ -88,7 +91,8 @@ h1, h2, p { margin-top: 0; }
 .placeholder-card { min-height: 260px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding: 32px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
 .placeholder-card h2 { margin: 16px 0 7px; font-size: 1rem; letter-spacing: -.02em; }
 .placeholder-card p { max-width: 580px; margin-bottom: 18px; color: var(--muted); font-size: .82rem; line-height: 1.6; }
-.book-reader-link { display: inline-flex; margin-top: 24px; }
+.management-actions { display: flex; align-items: center; gap: 18px; padding: 22px 24px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
+.management-actions h2 { margin: 0; font-size: .95rem; }
 .upload-page { max-width: 880px; }
 .upload-panel { padding: 26px 28px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
 .upload-form { display: grid; gap: 11px; }
@@ -99,6 +103,17 @@ h1, h2, p { margin-top: 0; }
 .upload-form .primary-button { justify-self: start; margin-top: 5px; }
 .upload-back { display: inline-flex; margin-top: 18px; color: var(--muted); font-size: .78rem; }
 .upload-back:hover { color: var(--ink); }
+.edit-book-page { max-width: 880px; }
+.edit-panel { padding: 26px 28px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
+.metadata-form { display: grid; gap: 10px; }
+.metadata-form label { margin-top: 4px; color: var(--ink); font-size: .8rem; font-weight: 600; }
+.metadata-form input, .metadata-form textarea { width: 100%; padding: 10px 11px; border: 1px solid #e3e3e5; border-radius: 5px; outline: none; background: #fff; color: var(--ink); font-size: .82rem; }
+.metadata-form input:focus, .metadata-form textarea:focus { border-color: #9c9c9f; box-shadow: 0 0 0 2px #35363812; }
+.metadata-form textarea { resize: vertical; line-height: 1.5; }
+.form-help { margin: -4px 0 0; color: var(--muted); font-size: .74rem; }
+.form-actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.form-actions .text-button { padding: 9px 14px; font-size: .78rem; }
+.form-success { margin: 18px 0 0; color: #2f6d46; font-size: .82rem; }
 
 .request-layout { display: grid; grid-template-columns: minmax(270px, .72fr) minmax(0, 1.28fr); align-items: start; gap: 28px; }
 .request-composer, .request-history, .moderation-section { padding: 22px 24px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
@@ -161,7 +176,8 @@ h1, h2, p { margin-top: 0; }
 .login-page { min-height: 100vh; padding: 34px max(40px, calc((100% - 1440px) / 2)); display: flex; flex-direction: column; justify-content: center; background: #fff; }
 .login-brand { position: absolute; top: 28px; left: max(40px, calc((100% - 1440px) / 2)); }
 .login-card { width: min(100%, 1040px); min-height: 440px; margin: 30px auto 0; display: grid; grid-template-columns: 1fr .9fr; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
-.login-intro { padding: 48px; display: flex; flex-direction: column; justify-content: center; background: #f7f7f8; }
+.login-intro { padding: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #f7f7f8; }
+.login-welcome { width: min(100%, 390px); }
 .welcome-book { width: 34px; height: 34px; margin-bottom: 18px; color: #77777a; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .login-intro h1 { max-width: 390px; margin-bottom: 0; font-size: 1.9rem; line-height: 1.18; letter-spacing: -.045em; }
 .login-form { padding: 48px; display: flex; flex-direction: column; justify-content: center; gap: 10px; }

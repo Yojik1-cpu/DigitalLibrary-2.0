@@ -48,9 +48,10 @@ function bookItem(
     role === "librarian"
       ? `<form method="post" action="/books/${escapeHtml(String(book.id))}/delete" data-confirm="Удалить эту книгу? Это действие нельзя отменить."><input type="hidden" name="_csrf" value="${escapeHtml(csrfToken)}"><button class="delete-book" type="submit">Удалить книгу</button></form>`
       : "";
+  const bookUrl = `/books/${escapeHtml(String(book.id))}`;
   return `<li>
-    <div class="book-cover cover-${coverVariant}" aria-hidden="true"><span>${escapeHtml(book.title)}</span></div>
-    <a class="book-title" href="/books/${escapeHtml(String(book.id))}">${escapeHtml(book.title)}</a>
+    <a class="book-cover cover-${coverVariant}" href="${bookUrl}" aria-label="Открыть карточку книги: ${escapeHtml(book.title)}"><span>${escapeHtml(book.title)}</span></a>
+    <a class="book-title" href="${bookUrl}">${escapeHtml(book.title)}</a>
     ${suffix}${deleteForm}
   </li>`;
 }
