@@ -67,7 +67,8 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.match(login.body, /href="\/assets\/library\.css"/);
     assert.match(login.body, /src="\/assets\/library\.js"/);
     assert.match(login.body, /data-login-form/);
-    assert.match(login.body, /Добро пожаловать/);
+    assert.match(login.body, /Добро пожаловать в вашу цифровую библиотеку/);
+    assert.match(login.body, /class="welcome-book"/);
     assert.match(login.body, /name="login"/);
     assert.match(login.body, /name="password"/);
     assert.match(login.body, /method="post" action="\/login"/);

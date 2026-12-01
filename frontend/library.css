@@ -116,7 +116,8 @@ h1, h2, p { margin-top: 0; }
 .login-brand { position: absolute; top: 28px; left: max(40px, calc((100% - 1440px) / 2)); }
 .login-card { width: min(100%, 1040px); min-height: 440px; margin: 30px auto 0; display: grid; grid-template-columns: 1fr .9fr; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .login-intro { padding: 48px; display: flex; flex-direction: column; justify-content: center; background: #f7f7f8; }
-.login-intro h1 { max-width: 360px; margin-bottom: 0; font-size: 2rem; line-height: 1.12; letter-spacing: -.045em; }
+.welcome-book { width: 34px; height: 34px; margin-bottom: 18px; color: #77777a; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.login-intro h1 { max-width: 390px; margin-bottom: 0; font-size: 1.9rem; line-height: 1.18; letter-spacing: -.045em; }
 .login-form { padding: 48px; display: flex; flex-direction: column; justify-content: center; gap: 10px; }
 .login-form label:not(:first-child) { margin-top: 10px; }
 .login-form .primary-button { width: 100%; margin-top: 15px; }
