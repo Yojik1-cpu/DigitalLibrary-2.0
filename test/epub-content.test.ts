@@ -32,4 +32,12 @@ test("only resolvable local image files are retained", () => {
   assert.equal(cleaned.images[0].mediaType, "image/png");
   assert.equal(cleaned.images[0].content.compare(png), 0);
   assert.match(cleaned.safeHtml, /src="images\/OEBPS\/images\/pic\.png"/);
+  assert.equal(cleaned.safeHtml.match(/<img/g)?.length, 1);
+});
+
+test("Unicode offsets in the plain text match the cleaned HTML", () => {
+  const cleaned = cleanSectionHtml("<p>A🙂B Café</p>", new Map(), baseFile);
+  assert.equal(plainTextFromXhtml(cleaned.safeHtml), cleaned.plainText);
+  assert.equal(cleaned.plainText.indexOf("B"), 3);
+  assert.ok(cleaned.plainText.includes("Café"));
 });

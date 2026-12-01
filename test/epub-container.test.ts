@@ -46,6 +46,16 @@ test("extension and EPUB container signature are validated", async () => {
   );
 });
 
+test("a broken package document is a read error", async () => {
+  const broken = buildEpub({
+    "META-INF/container.xml": containerXml(),
+    "OEBPS/content.opf": "this is not xml",
+    "OEBPS/chap1.xhtml": "<p>One</p>",
+    "OEBPS/chap2.xhtml": "<p>Two</p>",
+  });
+  assert.deepEqual(await inspectEpub("broken.epub", broken), { ok: false, error: "read" });
+});
+
 test("archive size, expansion, traversal, and XML entities are bounded or rejected", async () => {
   const bomb = buildEpub({
     "META-INF/container.xml": containerXml(),

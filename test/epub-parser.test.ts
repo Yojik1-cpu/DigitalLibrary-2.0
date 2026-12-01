@@ -16,14 +16,15 @@ test("metadata, spine sections, headings, and clean markup are parsed", async ()
     <dc:creator>Fyodor Dostoevsky</dc:creator>
     <dc:date>1848-01-01</dc:date>
     <dc:description>A winter story</dc:description>
-    <dc:subject>fiction</dc:subject>`,
+    <dc:subject>fiction</dc:subject>
+    <dc:subject>winter</dc:subject>`,
   );
   const epub = buildEpub({
     "META-INF/container.xml": containerXml(),
     "OEBPS/content.opf": opf,
+    "OEBPS/chap2.xhtml": "<h2>Chapter Two</h2><p>More text</p>",
     "OEBPS/chap1.xhtml":
       '<h1 id="chapter-one">Chapter One</h1><p onclick="evil()">Text</p><script>evil()</script>',
-    "OEBPS/chap2.xhtml": "<h2>Chapter Two</h2><p>More text</p>",
   });
   const parsed = await parseEpub("meta.epub", epub);
   assert.equal(parsed.ok, true);
@@ -34,7 +35,7 @@ test("metadata, spine sections, headings, and clean markup are parsed", async ()
   assert.equal(parsed.book.author, "Fyodor Dostoevsky");
   assert.equal(parsed.book.year, "1848");
   assert.equal(parsed.book.description, "A winter story");
-  assert.deepEqual(parsed.book.tags, ["fiction"]);
+  assert.deepEqual(parsed.book.tags, ["fiction", "winter"]);
   assert.deepEqual(
     parsed.book.sections.map((section) => [section.id, section.title, section.plainText]),
     [
@@ -43,6 +44,26 @@ test("metadata, spine sections, headings, and clean markup are parsed", async ()
     ],
   );
   assert.doesNotMatch(parsed.book.sections[0].safeHtml, /onclick|script|evil/);
+});
+
+test("missing metadata stays blank so the preview can supply a title", async () => {
+  const epub = buildEpub({
+    "META-INF/container.xml": containerXml(),
+    "OEBPS/content.opf": packageXml().replace("<dc:title>Sample</dc:title>", "<dc:title></dc:title>"),
+    "OEBPS/chap1.xhtml": "<p>One</p>",
+    "OEBPS/chap2.xhtml": "<p>Two</p>",
+  });
+  const parsed = await parseEpub("untitled.epub", epub);
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) {
+    return;
+  }
+  assert.equal(parsed.book.title, "");
+  assert.equal(parsed.book.author, "");
+  assert.equal(parsed.book.year, "");
+  assert.equal(parsed.book.description, "");
+  assert.deepEqual(parsed.book.tags, []);
+  assert.equal(parsed.book.sections.length, 2);
 });
 
 test("section text is Unicode-normalized and empty sections are rejected", async () => {
