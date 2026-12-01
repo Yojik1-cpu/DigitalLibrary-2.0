@@ -20,11 +20,6 @@ type LibrarianRequest = {
   book_title: string | null;
 };
 
-type CatalogBook = {
-  id: string;
-  title: string;
-};
-
 type RequestBody = {
   book_id?: unknown;
 };
@@ -57,6 +52,22 @@ function statusLabel(status: RequestStatus): string {
   }
 }
 
+function normalizeBookId(value: string): string | null {
+  if (!/^\d+$/.test(value)) {
+    return null;
+  }
+
+  const normalized = value.replace(/^0+/, "");
+  if (
+    normalized.length === 0 ||
+    normalized.length > 19 ||
+    (normalized.length === 19 && normalized > "9223372036854775807")
+  ) {
+    return null;
+  }
+  return normalized;
+}
+
 function emptyListMarkup(view: RequestView): string {
   const content =
     view === "pending"
@@ -71,25 +82,13 @@ function emptyListMarkup(view: RequestView): string {
 function fulfillmentForm(
   requestId: string,
   csrfToken: string,
-  books: readonly CatalogBook[],
 ): string {
-  const id = `book-${escapeHtml(requestId)}`;
-  const disabled = books.length === 0;
-  const options = books
-    .map(
-      (book) =>
-        `<option value="${escapeHtml(book.id)}">${escapeHtml(book.title)}</option>`,
-    )
-    .join("");
-
+  const bookIdInput = `book-id-${escapeHtml(requestId)}`;
   return `<form class="fulfillment-form" method="post" action="/requests/${escapeHtml(requestId)}/fulfill">
     <input type="hidden" name="_csrf" value="${escapeHtml(csrfToken)}">
-    <label class="sr-only" for="${id}">Выберите книгу из каталога</label>
-    <select id="${id}" name="book_id" required${disabled ? " disabled" : ""}>
-      <option value="">Выберите книгу</option>${options}
-    </select>
-    <button class="decision-button accept" type="submit"${disabled ? " disabled" : ""}>Отправить ссылку</button>
-    ${disabled ? '<span class="request-help">Сначала добавьте книгу в каталог.</span>' : ""}
+    <label class="sr-only" for="${bookIdInput}">ID добавленной книги</label>
+    <input id="${bookIdInput}" class="book-id-input" type="number" min="1" step="1" inputmode="numeric" name="book_id" required placeholder="ID добавленной книги">
+    <button class="decision-button accept" type="submit">Отправить ссылку</button>
   </form>`;
 }
 
@@ -97,7 +96,6 @@ function requestListMarkup(
   requests: readonly LibrarianRequest[],
   view: RequestView,
   csrfToken: string,
-  books: readonly CatalogBook[],
 ): string {
   if (requests.length === 0) {
     return emptyListMarkup(view);
@@ -128,7 +126,7 @@ function requestListMarkup(
                 </form>
               </div>`
             : view === "in_progress"
-              ? fulfillmentForm(request.id, csrfToken, books)
+              ? fulfillmentForm(request.id, csrfToken)
               : `<div class="request-closed"><span class="request-status" data-status="${escapeHtml(request.status)}">${statusLabel(request.status)}</span>${closedBook}</div>`;
         return `<li>
           <div class="request-book cover-${coverVariant}" aria-hidden="true">▤</div>
@@ -173,12 +171,7 @@ async function requestsPage(
            LEFT JOIN books ON books.id = requests.book_id
            WHERE requests.status IN ('rejected', 'fulfilled')
            ORDER BY requests.created_at DESC, requests.id DESC`;
-  const [result, catalog] = await Promise.all([
-    options.database.query<LibrarianRequest>(requestQuery),
-    options.database.query<CatalogBook>(
-      "SELECT id, title FROM books ORDER BY title ASC, id ASC",
-    ),
-  ]);
+  const result = await options.database.query<LibrarianRequest>(requestQuery);
   const template = await readFile(templatePath, "utf8");
   const populatedTemplate = template.replace(
     "{{requests}}",
@@ -186,7 +179,6 @@ async function requestsPage(
       result.rows,
       view,
       csrfTokenForSession(sessionToken, options.sessionSecret),
-      catalog.rows,
     ),
   );
   const selected = (tab: RequestView) => ({
@@ -292,8 +284,12 @@ export function registerLibrarianRequestsRoutes(
     }
 
     if (decision === "fulfill") {
-      const bookId = request.body?.book_id;
-      if (typeof bookId !== "string" || !/^\d+$/.test(bookId)) {
+      const submittedBookId = request.body?.book_id;
+      const bookId =
+        typeof submittedBookId === "string"
+          ? normalizeBookId(submittedBookId)
+          : null;
+      if (!bookId) {
         return reply.code(400).send({ error: "A catalog book is required" });
       }
 

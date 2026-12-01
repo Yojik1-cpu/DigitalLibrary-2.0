@@ -81,15 +81,14 @@ test(
       const concurrentId = requestIdFor("Please add a poetry book.");
 
       const books = await database.pool.query<{ id: string; title: string }>(
-        `INSERT INTO books (title)
-         VALUES ('Book <link>'), ('Another book')
+        `INSERT INTO books (title, author)
+         VALUES ('Book <link>', 'Writer <author>'), ('Another book', 'Historian')
          RETURNING id, title`,
       );
       const linkedBook = books.rows.find((book) => book.title === "Book <link>");
       const otherBook = books.rows.find((book) => book.title === "Another book");
       assert.ok(linkedBook);
       assert.ok(otherBook);
-
       const readerToken = createSessionToken(reader.id, sessionSecret);
       const librarianToken = createSessionToken(librarian.id, sessionSecret);
       const readerCsrf = csrfTokenForSession(readerToken, sessionSecret);
@@ -186,9 +185,12 @@ test(
       assert.equal(inProgressList.statusCode, 200);
       assert.match(inProgressList.body, /Please add a mystery novel\./);
       assert.match(inProgressList.body, /data-status="in_progress">В работе/);
-      assert.match(inProgressList.body, /name="book_id"/);
-      assert.match(inProgressList.body, /Book &lt;link&gt;/);
-      assert.match(inProgressList.body, new RegExp(`value="${linkedBook.id}"`));
+      assert.match(
+        inProgressList.body,
+        /type="number" min="1" step="1" inputmode="numeric" name="book_id"/,
+      );
+      assert.match(inProgressList.body, /placeholder="ID добавленной книги"/);
+      assert.doesNotMatch(inProgressList.body, /data-book-search|<select/);
 
       const missingFulfillmentCsrf = await app.inject({
         method: "POST",
@@ -211,6 +213,28 @@ test(
         payload: formPayload(librarianCsrf, "not-a-book"),
       });
       assert.equal(invalidBookId.statusCode, 400);
+
+      const zeroBookId = await app.inject({
+        method: "POST",
+        url: `/requests/${workId}/fulfill`,
+        headers: {
+          cookie: librarianCookie,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        payload: formPayload(librarianCsrf, "0"),
+      });
+      assert.equal(zeroBookId.statusCode, 400);
+
+      const overflowBookId = await app.inject({
+        method: "POST",
+        url: `/requests/${workId}/fulfill`,
+        headers: {
+          cookie: librarianCookie,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        payload: formPayload(librarianCsrf, "9223372036854775808"),
+      });
+      assert.equal(overflowBookId.statusCode, 400);
 
       const nonexistentBook = await app.inject({
         method: "POST",
@@ -243,7 +267,7 @@ test(
           cookie: librarianCookie,
           "content-type": "application/x-www-form-urlencoded",
         },
-        payload: formPayload(librarianCsrf, linkedBook.id),
+        payload: formPayload(librarianCsrf, `000${linkedBook.id}`),
       });
       assert.equal(fulfilled.statusCode, 303);
       assert.equal(fulfilled.headers.location, "/requests?status=closed");

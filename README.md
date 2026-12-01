@@ -63,7 +63,7 @@ The app currently supports sign-in/session/logout, catalog browsing and
 sorting, book details and table of contents, librarian-only book deletion,
 reader request submission/history, and librarian request moderation. Requests
 move from pending into work or rejection; librarians can fulfill an in-progress
-request by linking an existing catalog book. EPUB reading,
+request by entering the ID of an existing catalog book. EPUB reading,
 registration/account creation, importing books, and editing metadata are not
 available. The migration integration test requires a
 `TEST_DATABASE_URL` that differs from `DATABASE_URL`; without it the test is

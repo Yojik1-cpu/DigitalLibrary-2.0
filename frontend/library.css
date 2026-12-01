@@ -132,11 +132,10 @@ h1, h2, p { margin-top: 0; }
 .moderation-list .request-message { margin: 7px 0 0; color: #66666a; font-size: .74rem; line-height: 1.5; }
 .request-actions { display: flex; justify-content: flex-end; gap: 7px; }
 .request-actions form { margin: 0; }
-.fulfillment-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 7px; }
-.fulfillment-form select { min-width: 0; width: 100%; padding: 7px 9px; border: 1px solid #e3e3e5; border-radius: 5px; background: #fff; color: var(--ink); font-size: .72rem; }
-.fulfillment-form button { white-space: nowrap; }
-.fulfillment-form button:disabled { cursor: not-allowed; opacity: .55; }
-.request-help { grid-column: 1 / -1; color: var(--muted); font-size: .7rem; }
+.fulfillment-form { min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 7px; }
+.book-id-input { width: 100%; min-width: 0; padding: 8px 9px; border: 1px solid #e3e3e5; border-radius: 5px; outline: none; background: #fff; color: var(--ink); font-size: .74rem; }
+.book-id-input:focus { border-color: #9c9c9f; box-shadow: 0 0 0 2px #35363812; }
+.fulfillment-form button { align-self: flex-start; white-space: nowrap; }
 .request-closed { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .decision-button { min-width: 78px; padding: 7px 10px; border: 1px solid transparent; border-radius: 5px; font-size: .7rem; font-weight: 600; }
