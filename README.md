@@ -64,8 +64,11 @@ sorting, book details and table of contents, librarian-only book deletion,
 reader request submission/history, and librarian request moderation. Requests
 move from pending into work or rejection; librarians can fulfill an in-progress
 request by entering the ID of an existing catalog book. EPUB reading,
-registration/account creation, importing books, and editing metadata are not
-available. The migration integration test requires a
+registration/account creation, and editing metadata are not available.
+Librarians can upload EPUB files at `/manage-books/upload`; the app validates
+and parses the archive, then stores book metadata, sanitized section content,
+the table of contents, and supported local images in the database. The source
+EPUB archive is not retained. The migration integration test requires a
 `TEST_DATABASE_URL` that differs from `DATABASE_URL`; without it the test is
 reported as skipped rather than touching the development database.
 
@@ -89,10 +92,11 @@ Run checks with `npm run typecheck` and `npm test`.
 
 The desktop product pages are server-rendered at `/login`, `/`, `/books/:bookId`,
 `/books/:bookId/read`, `/my-requests`, `/my-library`, `/requests`, and
-`/manage-books`. The reading, personal shelf, and book-management pages clearly
-mark unavailable features as placeholders; they do not enable reading, saving,
-importing, or editing books. Their styles and login/sign-out interactions are
-served by the same app; no separate frontend server is needed. The standalone
+`/manage-books` and `/manage-books/upload`. The reading and personal shelf pages
+clearly mark unavailable features as placeholders. Book management provides
+the librarian-only EPUB upload flow; it does not enable reading, saving, or
+editing books. Their styles and login/sign-out interactions are served by the
+same app; no separate frontend server is needed. The standalone
 `frontend/index.html` remains a local-only demonstration shell and is not the
 authenticated product UI.
 

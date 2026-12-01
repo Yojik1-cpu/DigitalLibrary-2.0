@@ -1,8 +1,10 @@
 import { parse as parseQueryString } from "node:querystring";
+import multipart from "@fastify/multipart";
 import Fastify, { type FastifyInstance } from "fastify";
 import { Pool } from "pg";
 import { registerAuthRoutes, type AuthRouteOptions } from "./routes/auth.js";
 import { registerBookCardRoutes } from "./routes/book-card.js";
+import { registerBookUploadRoutes } from "./routes/book-upload.js";
 import {
   registerBookDeleteRoutes,
   type BookDeleteDatabase,
@@ -12,9 +14,11 @@ import { registerFrontendAssetRoutes } from "./routes/frontend-assets.js";
 import { registerLibrarianRequestsRoutes } from "./routes/requests-librarian.js";
 import { registerReaderRequestsRoutes } from "./routes/requests-reader.js";
 import { registerSectionPlaceholderRoutes } from "./routes/section-placeholders.js";
+import { uploadLimits, type UploadLimits } from "./import/limits.js";
 
 export type AppOptions = Omit<Partial<AuthRouteOptions>, "database"> & {
   database?: BookDeleteDatabase;
+  uploadLimits?: UploadLimits;
   logger?: boolean;
 };
 
@@ -34,6 +38,17 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
   }
 
   const app = Fastify({ logger: options.logger ?? false });
+  const effectiveUploadLimits = options.uploadLimits ?? uploadLimits;
+  app.register(multipart, {
+    limits: {
+      fileSize: effectiveUploadLimits.maxCompressedBytes,
+      files: 1,
+      fields: 1,
+      parts: 2,
+      fieldNameSize: 64,
+      fieldSize: 1024,
+    },
+  });
   app.addContentTypeParser(
     "application/x-www-form-urlencoded",
     { parseAs: "string" },
@@ -46,6 +61,11 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
   registerCatalogRoutes(app, { database, sessionSecret });
   registerBookCardRoutes(app, { database, sessionSecret });
   registerBookDeleteRoutes(app, { database, sessionSecret });
+  registerBookUploadRoutes(app, {
+    database,
+    sessionSecret,
+    uploadLimits: effectiveUploadLimits,
+  });
   registerLibrarianRequestsRoutes(app, { database, sessionSecret });
   registerReaderRequestsRoutes(app, { database, sessionSecret });
   registerSectionPlaceholderRoutes(app, { database, sessionSecret });

@@ -277,13 +277,28 @@ test("server pages use integrated styles and role-aware application navigation",
     });
     assert.equal(management.statusCode, 200);
     assert.match(management.body, /aria-current="page">Управление книгами/);
-    assert.match(management.body, /Добавление и редактирование книг пока недоступны/);
+    assert.match(management.body, /href="\/manage-books\/upload"/);
+    assert.match(management.body, /Исходный EPUB-файл не хранится/);
+    const uploadPage = await librarianApp.inject({
+      method: "GET",
+      url: "/manage-books/upload",
+      headers: { cookie: cookieFor() },
+    });
+    assert.equal(uploadPage.statusCode, 200);
+    assert.match(uploadPage.body, /enctype="multipart\/form-data"/);
+    assert.match(uploadPage.body, /name="epub"/);
     const readerOnManagement = await readerApp.inject({
       method: "GET",
       url: "/manage-books",
       headers: { cookie: readerCookie },
     });
     assert.equal(readerOnManagement.statusCode, 403);
+    const readerOnUpload = await readerApp.inject({
+      method: "GET",
+      url: "/manage-books/upload",
+      headers: { cookie: readerCookie },
+    });
+    assert.equal(readerOnUpload.statusCode, 403);
 
     const emptyModeration = await emptyLibrarianApp.inject({
       method: "GET",

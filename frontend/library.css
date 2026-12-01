@@ -89,6 +89,16 @@ h1, h2, p { margin-top: 0; }
 .placeholder-card h2 { margin: 16px 0 7px; font-size: 1rem; letter-spacing: -.02em; }
 .placeholder-card p { max-width: 580px; margin-bottom: 18px; color: var(--muted); font-size: .82rem; line-height: 1.6; }
 .book-reader-link { display: inline-flex; margin-top: 24px; }
+.upload-page { max-width: 880px; }
+.upload-panel { padding: 26px 28px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
+.upload-form { display: grid; gap: 11px; }
+.upload-form label { color: var(--ink); font-size: .8rem; font-weight: 600; }
+.upload-file-input { width: 100%; padding: 10px; border: 1px solid #e3e3e5; border-radius: 5px; background: #fff; color: var(--ink); font-size: .8rem; }
+.upload-file-input:focus { border-color: #9c9c9f; outline: none; box-shadow: 0 0 0 2px #35363812; }
+.upload-note { margin: 0; color: var(--muted); font-size: .76rem; line-height: 1.55; }
+.upload-form .primary-button { justify-self: start; margin-top: 5px; }
+.upload-back { display: inline-flex; margin-top: 18px; color: var(--muted); font-size: .78rem; }
+.upload-back:hover { color: var(--ink); }
 
 .request-layout { display: grid; grid-template-columns: minmax(270px, .72fr) minmax(0, 1.28fr); align-items: start; gap: 28px; }
 .request-composer, .request-history, .moderation-section { padding: 22px 24px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }

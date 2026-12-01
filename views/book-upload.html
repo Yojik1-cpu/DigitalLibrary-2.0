@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Загрузка EPUB · Digital Library</title>
+    <link rel="stylesheet" href="/assets/library.css">
+    <script src="/assets/library.js" defer></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="topbar">
+        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span>Digital Library</span></a>
+        <nav class="site-navigation" aria-label="Main navigation">{{navigation}}</nav>
+        {{account}}
+      </div>
+    </header>
+    <main class="page upload-page">
+      <section class="page-heading">
+        <div>
+          <p class="eyebrow">Управление книгами</p>
+          <h1>Загрузить EPUB</h1>
+          <p class="page-description">Загрузите файл книги, чтобы добавить его метаданные и содержимое в каталог.</p>
+        </div>
+      </section>
+      <section class="upload-panel" aria-label="Форма загрузки EPUB">
+        <form class="upload-form" method="post" action="/manage-books/upload" enctype="multipart/form-data">
+          <input type="hidden" name="_csrf" value="{{csrfToken}}">
+          <label for="epub">Файл книги</label>
+          <input id="epub" class="upload-file-input" type="file" name="epub" accept=".epub,application/epub+zip" required>
+          <p class="upload-note">Формат EPUB · максимальный размер {{maxFileSizeMb}} МБ. Книга сохранится по метаданным и содержимому файла; оригинальный архив не хранится.</p>
+          <p class="form-error" role="alert">{{error}}</p>
+          <button class="primary-button" type="submit">Загрузить книгу</button>
+        </form>
+        <a class="upload-back" href="/manage-books">Назад к управлению книгами</a>
+      </section>
+    </main>
+  </body>
+</html>

@@ -38,6 +38,8 @@ export type BookDraft = {
   toc: readonly BookTocDraft[];
 };
 
+export type BookStoreDatabase = Pick<Pool, "connect">;
+
 export type StoredBook = {
   id: string;
   sections: { id: string; ordinal: number }[];
@@ -50,7 +52,7 @@ function hasReadableText(value: string): boolean {
 }
 
 export async function insertBook(
-  database: Pool,
+  database: BookStoreDatabase,
   draft: BookDraft,
 ): Promise<StoredBook> {
   if (!hasReadableText(draft.title)) {
