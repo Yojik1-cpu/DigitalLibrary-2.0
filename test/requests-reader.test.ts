@@ -76,7 +76,7 @@ test(
         headers: { cookie: `dl_session=${readerOneToken}` },
       });
       assert.equal(emptyList.statusCode, 200);
-      assert.match(emptyList.body, /No requests yet\./);
+      assert.match(emptyList.body, /Вы ещё не отправляли заявки/);
 
       const whitespace = await app.inject({
         method: "POST",

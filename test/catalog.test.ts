@@ -29,7 +29,7 @@ test(
       assert.equal(guest.headers.location, "/login");
       const login = await app.inject({ method: "GET", url: "/login" });
       assert.equal(login.statusCode, 200);
-      assert.match(login.body, /Sign in/);
+      assert.match(login.body, /Войти в библиотеку/);
       const forged = await app.inject({
         method: "GET",
         url: "/",
@@ -50,7 +50,7 @@ test(
         headers: { cookie },
       });
       assert.equal(empty.statusCode, 200);
-      assert.match(empty.body, /class="empty"/);
+      assert.match(empty.body, /В каталоге пока нет книг/);
       assert.equal(bookIds(empty.body).length, 0);
 
       const inserted = await database.pool.query<{ id: string }>(
@@ -98,9 +98,9 @@ test(
       assert.deepEqual(bookIds(popularityAgain.body), byPopularity);
       assert.match(
         alphabetical.body,
-        new RegExp(`<li><a href="/books/${zebraId}">Zebra</a></li>`),
+        new RegExp(`<a class="book-title" href="/books/${zebraId}">Zebra</a>`),
       );
-      assert.doesNotMatch(alphabetical.body, /class="empty"/);
+      assert.doesNotMatch(alphabetical.body, /class="empty-state"/);
       assert.match(alphabetical.body, /Tom &amp; Jerry/);
       assert.doesNotMatch(alphabetical.body, /Tom & Jerry/);
       assert.match(alphabetical.body, /1999/);

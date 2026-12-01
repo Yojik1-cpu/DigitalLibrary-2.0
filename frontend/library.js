@@ -30,13 +30,17 @@ document.addEventListener("submit", async (event) => {
       });
       const result = await response.json();
       if (!response.ok || !result.user) {
-        throw new Error(result.error || "Unable to sign in.");
+        throw new Error(
+          response.status === 401
+            ? "Неверный логин или пароль."
+            : result.error || "Не удалось войти в библиотеку.",
+        );
       }
       window.location.assign(result.user.role === "librarian" ? "/requests" : "/");
     } catch (error) {
       if (errorMessage) {
         errorMessage.textContent =
-          error instanceof Error ? error.message : "Unable to sign in.";
+          error instanceof Error ? error.message : "Не удалось войти в библиотеку.";
         errorMessage.hidden = false;
       }
       submitButton.disabled = false;
@@ -53,7 +57,7 @@ document.addEventListener("submit", async (event) => {
       if (!response.ok) throw new Error("Unable to sign out.");
       window.location.assign("/login");
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : "Unable to sign out.");
+      window.alert(error instanceof Error ? error.message : "Не удалось выйти.");
     }
   }
 });

@@ -106,6 +106,8 @@ test(
       assert.match(pendingList.body, /Please add a history book\./);
       assert.match(pendingList.body, /Please add a poetry book\./);
       assert.match(pendingList.body, /Leave this request pending\./);
+      assert.match(pendingList.body, /Одобрить/);
+      assert.match(pendingList.body, /Отклонить/);
 
       const readerDecision = await app.inject({
         method: "POST",

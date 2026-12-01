@@ -103,7 +103,7 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.equal(myRequests.statusCode, 200);
     assert.match(myRequests.body, /action="\/my-requests"/);
     assert.match(myRequests.body, /name="_csrf"/);
-    assert.match(myRequests.body, /No requests yet\./);
+    assert.match(myRequests.body, /Вы ещё не отправляли заявки/);
 
     const librarianToken = createSessionToken("42", sessionSecret);
     const librarianCatalog = await librarianApp.inject({
@@ -113,7 +113,7 @@ test("server pages use integrated styles and role-aware application navigation",
     });
     assert.equal(librarianCatalog.statusCode, 200);
     assert.match(librarianCatalog.body, /href="\/requests"/);
-    assert.match(librarianCatalog.body, /data-confirm="Delete this book\?/);
+    assert.match(librarianCatalog.body, /data-confirm="Удалить эту книгу\?/);
     assert.match(
       librarianCatalog.body,
       new RegExp(
@@ -127,7 +127,7 @@ test("server pages use integrated styles and role-aware application navigation",
       headers: { cookie: cookieFor() },
     });
     assert.equal(moderation.statusCode, 200);
-    assert.match(moderation.body, /Accept/);
+    assert.match(moderation.body, /Одобрить/);
     assert.match(moderation.body, /Please add a mystery novel\./);
     assert.match(moderation.body, /name="_csrf"/);
 
@@ -137,7 +137,7 @@ test("server pages use integrated styles and role-aware application navigation",
       headers: { cookie: cookieFor() },
     });
     assert.equal(emptyModeration.statusCode, 200);
-    assert.match(emptyModeration.body, /No pending requests\./);
+    assert.match(emptyModeration.body, /Все заявки рассмотрены/);
   } finally {
     await readerApp.close();
     await librarianApp.close();

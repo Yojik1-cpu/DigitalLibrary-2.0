@@ -20,6 +20,8 @@ type CatalogBook = {
   year: number | null;
 };
 
+const COVER_COUNT = 6;
+
 const templatePath = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../../views/catalog.html",
@@ -30,6 +32,10 @@ function bookItem(
   role: Role,
   csrfToken: string,
 ): string {
+  const numericId = Number.parseInt(book.id, 10);
+  const coverVariant = Number.isSafeInteger(numericId)
+    ? Math.abs(numericId) % COVER_COUNT
+    : 0;
   const details = [
     book.author ? `<span>${escapeHtml(book.author)}</span>` : "",
     book.year === null ? "" : `<span>${escapeHtml(String(book.year))}</span>`,
@@ -40,9 +46,13 @@ function bookItem(
       : "";
   const deleteForm =
     role === "librarian"
-      ? `<form method="post" action="/books/${escapeHtml(String(book.id))}/delete" data-confirm="Delete this book? This action cannot be undone."><input type="hidden" name="_csrf" value="${escapeHtml(csrfToken)}"><button class="delete-book" type="submit">Delete book</button></form>`
+      ? `<form method="post" action="/books/${escapeHtml(String(book.id))}/delete" data-confirm="Удалить эту книгу? Это действие нельзя отменить."><input type="hidden" name="_csrf" value="${escapeHtml(csrfToken)}"><button class="delete-book" type="submit">Удалить книгу</button></form>`
       : "";
-  return `<li><a href="/books/${escapeHtml(String(book.id))}">${escapeHtml(book.title)}</a>${suffix}${deleteForm}</li>`;
+  return `<li>
+    <div class="book-cover cover-${coverVariant}" aria-hidden="true"><span>${escapeHtml(book.title)}</span></div>
+    <a class="book-title" href="/books/${escapeHtml(String(book.id))}">${escapeHtml(book.title)}</a>
+    ${suffix}${deleteForm}
+  </li>`;
 }
 
 function booksMarkup(
@@ -51,7 +61,7 @@ function booksMarkup(
   csrfToken: string,
 ): string {
   if (books.length === 0) {
-    return `<p class="empty">No books yet.</p>`;
+    return `<div class="empty-state"><span class="empty-icon" aria-hidden="true">□</span><strong>В каталоге пока нет книг</strong><p>Новые книги появятся здесь.</p></div>`;
   }
   return `<ul class="catalog-grid">${books.map((book) => bookItem(book, role, csrfToken)).join("")}</ul>`;
 }

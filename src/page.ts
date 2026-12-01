@@ -11,10 +11,10 @@ export function renderApplicationPage(
 ): string {
   const destination =
     role === "reader"
-      ? { href: "/my-requests", label: "My requests", route: "my-requests" }
-      : { href: "/requests", label: "Requests", route: "requests" };
+      ? { href: "/my-requests", label: "Мои заявки", route: "my-requests" }
+      : { href: "/requests", label: "Модерация", route: "requests" };
   const navigation = [
-    { href: "/", label: "Catalog", route: "catalog" },
+    { href: "/", label: "Каталог", route: "catalog" },
     destination,
   ]
     .map(
@@ -24,12 +24,16 @@ export function renderApplicationPage(
     .join("");
 
   const navigationPlaceholder = "__APPLICATION_NAVIGATION__";
+  const accountPlaceholder = "__APPLICATION_ACCOUNT__";
   const templateWithPlaceholder = template.replace(
     "{{navigation}}",
     navigationPlaceholder,
-  );
+  ).replace("{{account}}", accountPlaceholder);
   return renderTemplate(templateWithPlaceholder, values).replace(
     navigationPlaceholder,
-    `${navigation}<form method="post" action="/logout" data-logout-form><button class="sign-out" type="submit">Sign out</button></form>`,
+    navigation,
+  ).replace(
+    accountPlaceholder,
+    `<div class="account"><span class="role-label">${role === "reader" ? "Читатель" : "Библиотекарь"}</span><span class="avatar" aria-hidden="true">${role === "reader" ? "Ч" : "Б"}</span><form method="post" action="/logout" data-logout-form><button class="sign-out" type="submit">Выйти</button></form></div>`,
   );
 }

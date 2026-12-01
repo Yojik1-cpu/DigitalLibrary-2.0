@@ -1,31 +1,32 @@
 <!doctype html>
-<html lang="en">
+<html lang="ru">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Catalog · Digital Library</title>
+    <title>Каталог · Digital Library</title>
     <link rel="stylesheet" href="/assets/library.css">
     <script src="/assets/library.js" defer></script>
   </head>
   <body>
     <header class="site-header">
       <div class="topbar">
-        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">DL</span><span>Digital Library</span></a>
+        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span>Digital Library</span></a>
         <nav class="site-navigation" aria-label="Main navigation">{{navigation}}</nav>
+        {{account}}
       </div>
     </header>
     <main class="page">
       <section class="page-heading">
         <div>
-          <p class="eyebrow">The collection</p>
-          <h1>Find your next good read.</h1>
-          <p class="page-description">Browse books available in your library.</p>
+          <p class="eyebrow">Коллекция библиотеки</p>
+          <h1>Каталог</h1>
+          <p class="page-description">Выберите книгу для чтения или отправьте заявку на новую.</p>
         </div>
         <div class="catalog-tools">
-          <span class="sort-label">Sort by</span>
+          <span class="sort-label">Сортировка</span>
           <nav class="sort-options" aria-label="Sort books">
-            <a class="{{alphabeticalClass}}" aria-current="{{alphabeticalCurrent}}" href="/?sort=alphabetical">Title</a>
-            <a class="{{popularityClass}}" aria-current="{{popularityCurrent}}" href="/?sort=popularity">Most opened</a>
+            <a class="{{alphabeticalClass}}" aria-current="{{alphabeticalCurrent}}" href="/?sort=alphabetical">По названию</a>
+            <a class="{{popularityClass}}" aria-current="{{popularityCurrent}}" href="/?sort=popularity">Популярные</a>
           </nav>
         </div>
       </section>
@@ -33,6 +34,6 @@
         {{books}}
       </section>
     </main>
-    <footer class="site-footer"><span>Digital Library</span><span>Read at your own pace.</span></footer>
+    <footer class="site-footer"><span>Digital Library · Пространство для чтения</span><span>Ваша библиотека всегда рядом</span></footer>
   </body>
 </html>

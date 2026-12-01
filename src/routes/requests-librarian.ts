@@ -35,27 +35,34 @@ function requestListMarkup(
   csrfToken: string,
 ): string {
   if (requests.length === 0) {
-    return `<p class="empty">No pending requests.</p>`;
+    return `<div class="empty-state"><span class="empty-icon" aria-hidden="true">□</span><strong>Все заявки рассмотрены</strong><p>Новые заявки появятся здесь.</p><a class="text-button" href="/requests">Обновить список</a></div>`;
   }
 
-  return `<ul class="request-grid moderation-list">${requests
-    .map(
-      (request) => `<li>
-        <span class="request-status" data-status="pending">Pending</span>
-        <p class="request-message">${escapeHtml(request.message)}</p>
+  return `<div class="request-table">
+    <div class="request-table-head"><span>Заявка</span><span>Действие</span></div>
+    <ul class="request-grid moderation-list">${requests
+      .map((request) => {
+        const numericId = Number.parseInt(request.id, 10);
+        const coverVariant = Number.isSafeInteger(numericId)
+          ? Math.abs(numericId) % 6
+          : 0;
+        return `<li>
+        <div class="request-book cover-${coverVariant}" aria-hidden="true">▤</div>
+        <div class="request-info"><span class="request-status" data-status="pending">На рассмотрении</span><p class="request-message">${escapeHtml(request.message)}</p></div>
         <div class="request-actions">
         <form method="post" action="/requests/${escapeHtml(request.id)}/accept">
           <input type="hidden" name="_csrf" value="${escapeHtml(csrfToken)}">
-          <button class="decision-button accept" type="submit">Accept</button>
+          <button class="decision-button accept" type="submit">Одобрить</button>
         </form>
         <form method="post" action="/requests/${escapeHtml(request.id)}/reject">
           <input type="hidden" name="_csrf" value="${escapeHtml(csrfToken)}">
-          <button class="decision-button reject" type="submit">Reject</button>
+          <button class="decision-button reject" type="submit">Отклонить</button>
         </form>
         </div>
-      </li>`,
-    )
-    .join("")}</ul>`;
+      </li>`;
+      })
+      .join("")}</ul>
+  </div>`;
 }
 
 async function requestsPage(

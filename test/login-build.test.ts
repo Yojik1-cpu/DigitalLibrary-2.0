@@ -69,14 +69,14 @@ test("compiled routes serve the frontend and their copied page templates", async
       headers: { cookie: readerCookie },
     });
     assert.equal(catalog.statusCode, 200);
-    assert.match(catalog.body, /class="empty">No books yet\./);
+    assert.match(catalog.body, /В каталоге пока нет книг/);
     const requests = await readerApp.inject({
       method: "GET",
       url: "/my-requests",
       headers: { cookie: readerCookie },
     });
     assert.equal(requests.statusCode, 200);
-    assert.match(requests.body, /No requests yet\./);
+    assert.match(requests.body, /Вы ещё не отправляли заявки/);
 
     const moderation = await librarianApp.inject({
       method: "GET",
@@ -84,7 +84,7 @@ test("compiled routes serve the frontend and their copied page templates", async
       headers: { cookie: `dl_session=${librarianToken}` },
     });
     assert.equal(moderation.statusCode, 200);
-    assert.match(moderation.body, /No pending requests\./);
+    assert.match(moderation.body, /Все заявки рассмотрены/);
   } finally {
     await readerApp.close();
     await librarianApp.close();

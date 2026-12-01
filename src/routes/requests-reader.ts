@@ -30,15 +30,27 @@ export type ReaderRequestsRouteOptions = {
 
 function requestListMarkup(requests: readonly ReaderRequest[]): string {
   if (requests.length === 0) {
-    return `<p class="empty">No requests yet.</p>`;
+    return `<div class="empty-state"><span class="empty-icon" aria-hidden="true">□</span><strong>Вы ещё не отправляли заявки</strong><p>Перейдите в каталог, чтобы найти книгу для чтения.</p><a class="text-button" href="/">Перейти в каталог</a></div>`;
   }
 
-  return `<ul class="request-grid">${requests
-    .map(
-      (request) =>
-        `<li><span class="request-status" data-status="${escapeHtml(request.status)}">${escapeHtml(request.status)}</span><p>${escapeHtml(request.message)}</p></li>`,
-    )
-    .join("")}</ul>`;
+  return `<div class="request-table">
+    <div class="request-table-head"><span>Заявка</span><span>Статус</span></div>
+    <ul class="request-grid">${requests
+      .map((request) => {
+        const status =
+          request.status === "accepted"
+            ? "Согласована"
+            : request.status === "rejected"
+              ? "Отклонена"
+              : "На рассмотрении";
+        const numericId = Number.parseInt(request.id, 10);
+        const coverVariant = Number.isSafeInteger(numericId)
+          ? Math.abs(numericId) % 6
+          : 0;
+        return `<li><div class="request-book cover-${coverVariant}" aria-hidden="true">▤</div><div class="request-info"><strong>${escapeHtml(request.message)}</strong></div><span class="request-status" data-status="${escapeHtml(request.status)}">${status}</span></li>`;
+      })
+      .join("")}</ul>
+  </div>`;
 }
 
 async function requestsPage(
@@ -124,7 +136,7 @@ export function registerReaderRequestsRoutes(
         options,
         reader.id,
         access.sessionToken,
-        "A request message is required.",
+        "Введите название книги или автора.",
       );
     }
 

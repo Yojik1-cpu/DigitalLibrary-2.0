@@ -1,36 +1,37 @@
 <!doctype html>
-<html lang="en">
+<html lang="ru">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Request moderation · Digital Library</title>
+    <title>Модерация заявок · Digital Library</title>
     <link rel="stylesheet" href="/assets/library.css">
     <script src="/assets/library.js" defer></script>
   </head>
   <body>
     <header class="site-header">
       <div class="topbar">
-        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">DL</span><span>Digital Library</span></a>
+        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span>Digital Library</span></a>
         <nav class="site-navigation" aria-label="Main navigation">{{navigation}}</nav>
+        {{account}}
       </div>
     </header>
     <main class="page">
       <section class="page-heading">
         <div>
-          <p class="eyebrow">Librarian workspace</p>
-          <h1>Request moderation</h1>
-          <p class="page-description">Review reader suggestions and keep the collection growing.</p>
+          <p class="eyebrow">Рабочее пространство библиотекаря</p>
+          <h1>Модерация заявок</h1>
+          <p class="page-description">Рассматривайте предложения читателей и пополняйте коллекцию.</p>
         </div>
       </section>
       <section class="moderation-section" aria-label="Pending requests">
         <div class="section-heading">
-          <p class="eyebrow">Needs review</p>
-          <h2>Pending requests</h2>
+          <p class="eyebrow">Очередь на рассмотрение</p>
+          <h2>Новые заявки</h2>
         </div>
         <p class="form-error" role="alert">{{error}}</p>
         {{requests}}
       </section>
     </main>
-    <footer class="site-footer"><span>Digital Library</span><span>Read at your own pace.</span></footer>
+    <footer class="site-footer"><span>Digital Library · Пространство для чтения</span><span>Ваша библиотека всегда рядом</span></footer>
   </body>
 </html>
