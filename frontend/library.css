@@ -60,6 +60,23 @@ h1, h2, p { margin-top: 0; }
 .book-title { margin: 8px 0 3px; font-size: .8rem; font-weight: 650; line-height: 1.3; }
 .book-title:hover { text-decoration: underline; }
 .book-meta { display: flex; gap: 6px; align-items: center; margin: 0; color: var(--muted); font-size: .7rem; line-height: 1.4; }
+.book-page { max-width: 1040px; }
+.book-detail { padding: 28px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
+.book-back { display: inline-flex; margin-bottom: 24px; }
+.book-summary { display: grid; grid-template-columns: 180px minmax(0, 1fr); align-items: start; gap: 30px; }
+.book-detail-cover { width: 180px; aspect-ratio: .74; padding: 16px; }
+.book-detail-cover > span { font-size: 1rem; }
+.book-detail-info h1 { margin-bottom: 10px; font-size: 1.7rem; line-height: 1.2; letter-spacing: -.04em; overflow-wrap: anywhere; }
+.book-detail-info .author, .book-detail-info .year { margin-bottom: 8px; color: var(--muted); font-size: .84rem; }
+.book-detail-info .description { max-width: 640px; margin: 18px 0 0; color: #56565a; font-size: .88rem; line-height: 1.65; white-space: pre-line; }
+.tags { display: flex; flex-wrap: wrap; gap: 7px; margin: 18px 0 0; padding: 0; list-style: none; }
+.tags li { padding: 5px 9px; border-radius: 999px; background: var(--accent-soft); color: #66666a; font-size: .7rem; }
+.contents { margin-top: 30px; padding-top: 24px; border-top: 1px solid var(--line); }
+.contents h2 { margin-bottom: 12px; font-size: 1rem; }
+.contents ol { display: grid; gap: 0; margin: 0; padding-left: 22px; color: var(--ink); }
+.contents li { padding: 9px 4px; border-bottom: 1px solid #f1f1f2; font-size: .82rem; line-height: 1.4; }
+.contents li:last-child { border-bottom: 0; }
+.anchor { margin-left: 8px; color: var(--muted); font-size: .72rem; }
 .delete-book { align-self: flex-start; margin-top: 8px; padding: 5px 8px; border: 1px solid #ead3cf; border-radius: 5px; background: #fff; color: #9a5148; font-size: .7rem; }
 .delete-book:hover { border-color: #c99a93; background: #fff7f5; }
 .empty-state { min-height: 280px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 38px 20px; color: var(--muted); text-align: center; }

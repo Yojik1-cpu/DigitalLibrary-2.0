@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { Queryable } from "../auth.js";
 import { isHttpError, requireUser } from "../http/access.js";
+import { renderApplicationPage } from "../page.js";
 import { escapeHtml } from "../views.js";
 
 export type BookCardRouteOptions = {
@@ -59,34 +60,33 @@ function contentsMarkup(entries: readonly TocRow[]): string {
       : "";
     return `<li data-section-id="${escapeHtml(entry.section_id)}">${escapeHtml(entry.title)}${position}</li>`;
   });
-  return `<section class="contents"><h2>Contents</h2><ol>${items.join("")}</ol></section>`;
-}
-
-function readingLinks(bookId: string, sectionId: string | null): string {
-  const start = escapeHtml(
-    sectionId
-      ? `/reader/${bookId}?sectionId=${sectionId}&offset=0`
-      : `/reader/${bookId}?offset=0`,
-  );
-  const resume = escapeHtml(`/reader/${bookId}?entry=continue`);
-  return `<p><a href="${start}">Read from the beginning</a> <a href="${resume}">Continue reading</a></p>`;
+  return `<section class="contents"><h2>Содержание</h2><ol>${items.join("")}</ol></section>`;
 }
 
 function cardMarkup(
   book: BookRow,
-  sectionId: string | null,
   contents: readonly TocRow[],
 ): string {
+  const numericId = Number.parseInt(book.id, 10);
+  const coverVariant = Number.isSafeInteger(numericId)
+    ? Math.abs(numericId) % 6
+    : 0;
   const year = book.year === null ? "" : `<p class="year">${escapeHtml(String(book.year))}</p>`;
-  return [
-    `<h1>${escapeHtml(book.title)}</h1>`,
-    paragraph("author", book.author),
-    year,
-    paragraph("description", book.description),
-    tagsMarkup(book.tags),
-    readingLinks(book.id, sectionId),
-    contentsMarkup(contents),
-  ].join("");
+  return `<article class="book-detail">
+    <a class="text-button book-back" href="/">Вернуться в каталог</a>
+    <div class="book-summary">
+      <div class="book-detail-cover book-cover cover-${coverVariant}" aria-hidden="true"><span>${escapeHtml(book.title)}</span></div>
+      <div class="book-detail-info">
+        <p class="eyebrow">Карточка книги</p>
+        <h1>${escapeHtml(book.title)}</h1>
+        ${paragraph("author", book.author)}
+        ${year}
+        ${paragraph("description", book.description)}
+        ${tagsMarkup(book.tags)}
+      </div>
+    </div>
+    ${contentsMarkup(contents)}
+  </article>`;
 }
 
 function notFound(reply: FastifyReply) {
@@ -119,14 +119,6 @@ export function registerBookCardRoutes(
       return notFound(reply);
     }
 
-    const section = await options.database.query<{ id: string }>(
-      `SELECT id
-       FROM sections
-       WHERE book_id = $1
-       ORDER BY ordinal ASC
-       LIMIT 1`,
-      [bookId],
-    );
     const contents = await options.database.query<TocRow>(
       `SELECT section_id, title, anchor
        FROM toc
@@ -136,9 +128,11 @@ export function registerBookCardRoutes(
     );
     const template = await readFile(templatePath, "utf8");
     reply.type("text/html; charset=utf-8");
-    return template.replace(
-      "{{card}}",
-      cardMarkup(book, section.rows[0]?.id ?? null, contents.rows),
+    return renderApplicationPage(
+      template.replace("{{card}}", cardMarkup(book, contents.rows)),
+      {},
+      access.user.role,
+      "catalog",
     );
   });
 }

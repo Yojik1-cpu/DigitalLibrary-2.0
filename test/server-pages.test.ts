@@ -30,6 +30,14 @@ function databaseFor(role: Role, includePendingRequest = false): Queryable {
           rowCount: 1,
         };
       }
+      if (sql.includes("FROM toc")) {
+        return {
+          rows: [
+            { section_id: "13", title: "Opening chapter", anchor: "opening" },
+          ] as Row[],
+          rowCount: 1,
+        };
+      }
       if (sql.includes("FROM requests") && sql.includes("status = 'pending'")) {
         return {
           rows: includePendingRequest
@@ -102,8 +110,23 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.doesNotMatch(readerCatalog.body, /data-confirm=/);
     assert.match(readerCatalog.body, /A &lt;safe&gt; book/);
     assert.match(readerCatalog.body, /A &amp; B/);
+    assert.match(readerCatalog.body, /Откройте карточку книги/);
+    assert.doesNotMatch(readerCatalog.body, /Выберите книгу для чтения/);
     assert.match(readerCatalog.body, /aria-current="page"/);
     assert.doesNotMatch(readerCatalog.body, /site-footer|Ваша библиотека всегда рядом/);
+
+    const bookCard = await readerApp.inject({
+      method: "GET",
+      url: "/books/7",
+      headers: { cookie: readerCookie },
+    });
+    assert.equal(bookCard.statusCode, 200);
+    assert.match(bookCard.body, /href="\/assets\/library\.css"/);
+    assert.match(bookCard.body, /href="\/my-requests"/);
+    assert.match(bookCard.body, /aria-current="page">Каталог/);
+    assert.match(bookCard.body, /Вернуться в каталог/);
+    assert.match(bookCard.body, /Opening chapter/);
+    assert.doesNotMatch(bookCard.body, /\/reader\//);
 
     const myRequests = await readerApp.inject({
       method: "GET",
@@ -139,6 +162,8 @@ test("server pages use integrated styles and role-aware application navigation",
     });
     assert.equal(moderation.statusCode, 200);
     assert.match(moderation.body, /Одобрить/);
+    assert.match(moderation.body, /отмечайте решение по каждой заявке/);
+    assert.doesNotMatch(moderation.body, /пополняйте коллекцию/);
     assert.match(moderation.body, /Please add a mystery novel\./);
     assert.match(moderation.body, /name="_csrf"/);
     assert.doesNotMatch(moderation.body, /site-footer|Ваша библиотека всегда рядом/);

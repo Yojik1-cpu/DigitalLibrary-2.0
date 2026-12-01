@@ -59,9 +59,11 @@ After signing in, readers use `/` and `/my-requests`; librarians use `/` and
 To view the frontend demonstration shell separately, run `npx serve frontend`
 and open the URL it prints, or open `frontend/index.html` directly.
 
-The backend foundation currently covers the server scaffold, migrations,
-health check, and auth/session flow. Catalog APIs, import, and the complete
-reader are not implemented yet. The migration integration test requires a
+The merged app currently supports sign-in/session/logout, catalog browsing and
+sorting, book details and table of contents, librarian-only book deletion,
+reader request submission/history, and librarian request moderation. EPUB
+reading, registration/account creation, importing books, and editing metadata
+are not available in the merged app. The migration integration test requires a
 `TEST_DATABASE_URL` that differs from `DATABASE_URL`; without it the test is
 reported as skipped rather than touching the development database.
 
@@ -83,11 +85,11 @@ Run checks with `npm run typecheck` and `npm test`.
 
 ## Frontend
 
-The desktop product pages are server-rendered at the existing application
-routes: `/login`, `/`, `/my-requests`, and `/requests`. Their styles and small
-login/sign-out interactions are served by the same app; no separate frontend
-server is needed. The standalone `frontend/index.html` remains a local-only
-demonstration shell and is not the authenticated product UI.
+The desktop product pages are server-rendered at `/login`, `/`, `/books/:bookId`,
+`/my-requests`, and `/requests`. Their styles and login/sign-out interactions
+are served by the same app; no separate frontend server is needed. The
+standalone `frontend/index.html` remains a local-only demonstration shell and
+is not the authenticated product UI.
 
 Run `npm run frontend:typecheck` to type-check the standalone shell's frontend
 contract.
