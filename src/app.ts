@@ -7,6 +7,7 @@ import {
   registerBookDeleteRoutes,
   type BookDeleteDatabase,
 } from "./routes/book-delete.js";
+import { registerBookEditRoutes } from "./routes/book-edit.js";
 import { registerCatalogRoutes } from "./routes/catalog.js";
 import { registerLibrarianRequestsRoutes } from "./routes/requests-librarian.js";
 import { registerReaderRequestsRoutes } from "./routes/requests-reader.js";
@@ -43,6 +44,7 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
   registerCatalogRoutes(app, { database, sessionSecret });
   registerBookCardRoutes(app, { database, sessionSecret });
   registerBookDeleteRoutes(app, { database, sessionSecret });
+  registerBookEditRoutes(app, { database, sessionSecret });
   registerLibrarianRequestsRoutes(app, { database, sessionSecret });
   registerReaderRequestsRoutes(app, { database, sessionSecret });
   app.get("/health", async () => ({
