@@ -44,6 +44,10 @@ h1, h2, p { margin-top: 0; }
 .page-heading h1 { margin-bottom: 8px; font-size: 1.75rem; line-height: 1.2; letter-spacing: -.04em; }
 .page-description { max-width: 680px; margin-bottom: 0; color: var(--muted); font-size: .86rem; line-height: 1.55; }
 .catalog-tools { display: flex; align-items: center; gap: 14px; padding-bottom: 3px; white-space: nowrap; }
+.catalog-search { display: grid; gap: 6px; max-width: 34rem; margin-bottom: 22px; }
+.catalog-search label { font-size: .85rem; font-weight: 600; }
+.catalog-search-controls { display: flex; gap: 8px; }
+.catalog-search input[type="search"] { flex: 1; min-width: 0; padding: 8px 10px; font: inherit; }
 .sort-label { color: var(--muted); font-size: .82rem; }
 .sort-options { display: inline-flex; padding: 3px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
 .sort-options a { padding: 7px 10px; border-radius: 4px; color: var(--muted); font-size: .78rem; }
