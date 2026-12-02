@@ -1,22 +1,49 @@
 <!doctype html>
-<html lang="en">
+<html lang="ru">
   <head>
     <meta charset="utf-8">
-    <title>My requests</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Мои заявки · Digital Library</title>
+    <link rel="stylesheet" href="/assets/library.css">
+    <script src="/assets/library.js" defer></script>
   </head>
   <body>
-    <main>
-      <h1>My requests</h1>
-      <p class="error" role="alert">{{error}}</p>
-      <form method="post" action="/my-requests">
-        <input type="hidden" name="_csrf" value="{{csrfToken}}">
-        <label for="message">Request</label>
-        <textarea id="message" name="message" required></textarea>
-        <button type="submit">Submit request</button>
-      </form>
-      <section aria-label="My requests">
-        {{requests}}
+    <header class="site-header">
+      <div class="topbar">
+        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span>Digital Library</span></a>
+        <nav class="site-navigation" aria-label="Main navigation">{{navigation}}</nav>
+        {{account}}
+      </div>
+    </header>
+    <main class="page">
+      <section class="page-heading">
+        <div>
+          <p class="eyebrow">Кабинет читателя</p>
+          <h1>Мои заявки</h1>
+          <p class="page-description">Создавайте заявки в библиотеку и отслеживайте ответы на них.</p>
+        </div>
       </section>
+      <div class="request-layout">
+        <section class="request-composer" aria-labelledby="request-form-title">
+          <p class="eyebrow">Новая заявка</p>
+          <h2 id="request-form-title">Какую книгу добавить?</h2>
+          <p class="section-description">Напишите название книги и автора для библиотекаря.</p>
+          <p class="form-error" role="alert">{{error}}</p>
+          <form method="post" action="/my-requests" class="request-form">
+            <input type="hidden" name="_csrf" value="{{csrfToken}}">
+            <label for="message">Книга или автор</label>
+            <textarea id="message" name="message" rows="4" placeholder="Например, название книги и автор" required></textarea>
+            <button class="primary-button" type="submit">Отправить заявку</button>
+          </form>
+        </section>
+        <section class="request-history" aria-labelledby="request-history-title">
+          <div class="section-heading">
+            <p class="eyebrow">История</p>
+            <h2 id="request-history-title">Все ваши заявки</h2>
+          </div>
+          {{requests}}
+        </section>
+      </div>
     </main>
   </body>
 </html>

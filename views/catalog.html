@@ -1,17 +1,37 @@
 <!doctype html>
-<html lang="en">
+<html lang="ru">
   <head>
     <meta charset="utf-8">
-    <title>Digital Library catalog</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Каталог · Digital Library</title>
+    <link rel="stylesheet" href="/assets/library.css">
+    <script src="/assets/library.js" defer></script>
   </head>
   <body>
-    <main>
-      <h1>Catalog</h1>
-      <nav>
-        <a href="/?sort=alphabetical">Alphabetical</a>
-        <a href="/?sort=popularity">Popularity</a>
-      </nav>
-      {{books}}
+    <header class="site-header">
+      <div class="topbar">
+        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span>Digital Library</span></a>
+        <nav class="site-navigation" aria-label="Main navigation">{{navigation}}</nav>
+        {{account}}
+      </div>
+    </header>
+    <main class="page">
+      <section class="page-heading">
+        <div>
+          <p class="eyebrow">Коллекция библиотеки</p>
+          <h1>Каталог</h1>
+        </div>
+        <div class="catalog-tools">
+          <span class="sort-label">Сортировка</span>
+          <nav class="sort-options" aria-label="Sort books">
+            <a class="{{alphabeticalClass}}" aria-current="{{alphabeticalCurrent}}" href="/?sort=alphabetical">По названию</a>
+            <a class="{{popularityClass}}" aria-current="{{popularityCurrent}}" href="/?sort=popularity">Популярные</a>
+          </nav>
+        </div>
+      </section>
+      <section aria-label="Books in the catalog">
+        {{books}}
+      </section>
     </main>
   </body>
 </html>

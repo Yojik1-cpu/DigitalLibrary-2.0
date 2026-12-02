@@ -38,6 +38,8 @@ export type BookDraft = {
   toc: readonly BookTocDraft[];
 };
 
+export type BookStoreDatabase = Pick<Pool, "connect">;
+
 export type StoredBook = {
   id: string;
   sections: { id: string; ordinal: number }[];
@@ -50,16 +52,9 @@ function hasReadableText(value: string): boolean {
 }
 
 export async function insertBook(
-  database: Pool,
+  database: BookStoreDatabase,
   draft: BookDraft,
 ): Promise<StoredBook> {
-  if (!hasReadableText(draft.title)) {
-    throw new BookStoreError("Title must contain a non-whitespace character");
-  }
-  if (draft.sections.some((section) => !hasReadableText(section.plainText))) {
-    throw new BookStoreError("Section text must be readable");
-  }
-
   const client = await database.connect();
   try {
     await client.query("BEGIN");
@@ -74,10 +69,20 @@ export async function insertBook(
   }
 }
 
-async function insertBookOnClient(
+export async function insertBookOnClient(
   client: PoolClient,
   draft: BookDraft,
 ): Promise<StoredBook> {
+  if (!hasReadableText(draft.title)) {
+    throw new BookStoreError("Title must contain a non-whitespace character");
+  }
+  if (
+    draft.sections.length === 0 ||
+    draft.sections.some((section) => !hasReadableText(section.plainText))
+  ) {
+    throw new BookStoreError("Section text must be readable");
+  }
+
   const book = await client.query<{ id: string }>(
     `INSERT INTO books (title, author, year, description, tags)
      VALUES ($1, $2, $3, $4, $5)

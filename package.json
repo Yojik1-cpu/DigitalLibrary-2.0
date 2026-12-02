@@ -16,6 +16,7 @@
     "test": "vitest run tests && tsx --test test/*.test.ts"
   },
   "dependencies": {
+    "@fastify/multipart": "^10.1.9",
     "fast-xml-parser": "^5.12.1",
     "fastify": "^5.2.1",
     "pg": "^8.13.1",

@@ -1,20 +1,29 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { FastifyInstance } from "fastify";
 import type { Queryable } from "../auth.js";
 import { deny, isHttpError, requireRole, requireUser } from "../http/access.js";
 import { csrfTokenForSession, rejectCookieMutation } from "../http/forms.js";
-import { escapeHtml, renderTemplate } from "../views.js";
+import { escapeHtml } from "../views.js";
+import { renderApplicationPage } from "../page.js";
 
 type ReaderRequest = {
   id: string;
   message: string;
-  status: "pending" | "accepted" | "rejected";
+  status: "pending" | "in_progress" | "rejected" | "fulfilled";
+  book_id: string | null;
+  book_title: string | null;
 };
 
 type RequestBody = {
   message?: unknown;
 };
+
+const templatePath = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../views/my-requests.html",
+);
 
 export type ReaderRequestsRouteOptions = {
   database: Queryable;
@@ -23,15 +32,35 @@ export type ReaderRequestsRouteOptions = {
 
 function requestListMarkup(requests: readonly ReaderRequest[]): string {
   if (requests.length === 0) {
-    return `<p class="empty">No requests yet.</p>`;
+    return `<div class="empty-state"><span class="empty-icon" aria-hidden="true">□</span><strong>Вы ещё не отправляли заявки</strong><p>Проверьте каталог или отправьте заявку, если нужной книги там нет.</p><a class="text-button" href="/">Перейти в каталог</a></div>`;
   }
 
-  return `<ul>${requests
-    .map(
-      (request) =>
-        `<li><strong>${escapeHtml(request.status)}</strong><p>${escapeHtml(request.message)}</p></li>`,
-    )
-    .join("")}</ul>`;
+  return `<div class="request-table">
+    <div class="request-table-head"><span>Заявка</span><span>Статус</span></div>
+    <ul class="request-grid">${requests
+      .map((request) => {
+        const status =
+          request.status === "in_progress"
+            ? "В работе"
+            : request.status === "rejected"
+              ? "Отклонена"
+              : request.status === "fulfilled"
+                ? "Выполнена"
+                : "На рассмотрении";
+        const fulfilledBook =
+          request.status === "fulfilled" && request.book_id && request.book_title
+            ? `<a class="request-book-link" href="/books/${escapeHtml(request.book_id)}">Открыть книгу «${escapeHtml(request.book_title)}»</a>`
+            : request.status === "fulfilled"
+              ? `<span class="request-book-unavailable">Книга больше не доступна в каталоге</span>`
+              : "";
+        const numericId = Number.parseInt(request.id, 10);
+        const coverVariant = Number.isSafeInteger(numericId)
+          ? Math.abs(numericId) % 6
+          : 0;
+        return `<li><div class="request-book cover-${coverVariant}" aria-hidden="true">▤</div><div class="request-info"><strong>${escapeHtml(request.message)}</strong>${fulfilledBook}</div><span class="request-status" data-status="${escapeHtml(request.status)}">${status}</span></li>`;
+      })
+      .join("")}</ul>
+  </div>`;
 }
 
 async function requestsPage(
@@ -41,24 +70,28 @@ async function requestsPage(
   error?: string,
 ): Promise<string> {
   const result = await options.database.query<ReaderRequest>(
-    `SELECT id, message, status, created_at
+    `SELECT requests.id, requests.message, requests.status,
+            requests.book_id, books.title AS book_title
      FROM requests
-     WHERE author_id = $1
-     ORDER BY created_at DESC, id DESC`,
+     LEFT JOIN books ON books.id = requests.book_id
+     WHERE requests.author_id = $1
+     ORDER BY requests.created_at DESC, requests.id DESC`,
     [authorId],
   );
-  const template = await readFile(
-    path.resolve(process.cwd(), "views/my-requests.html"),
-    "utf8",
-  );
+  const template = await readFile(templatePath, "utf8");
   const populatedTemplate = template.replace(
     "{{requests}}",
     requestListMarkup(result.rows),
   );
-  return renderTemplate(populatedTemplate, {
-    csrfToken: csrfTokenForSession(sessionToken, options.sessionSecret),
-    error: error ?? "",
-  });
+  return renderApplicationPage(
+    populatedTemplate,
+    {
+      csrfToken: csrfTokenForSession(sessionToken, options.sessionSecret),
+      error: error ?? "",
+    },
+    "reader",
+    "my-requests",
+  );
 }
 
 export function registerReaderRequestsRoutes(
@@ -115,7 +148,7 @@ export function registerReaderRequestsRoutes(
         options,
         reader.id,
         access.sessionToken,
-        "A request message is required.",
+        "Введите название книги или автора.",
       );
     }
 

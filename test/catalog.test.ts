@@ -10,7 +10,9 @@ const databaseUrl = process.env.TEST_DATABASE_URL;
 const sessionSecret = "catalog-test-secret";
 
 function bookIds(html: string): string[] {
-  return [...html.matchAll(/href="\/books\/(\d+)"/g)].map((match) => match[1]);
+  return [...html.matchAll(/<a class="book-title" href="\/books\/(\d+)"/g)].map(
+    (match) => match[1],
+  );
 }
 
 test(
@@ -29,7 +31,7 @@ test(
       assert.equal(guest.headers.location, "/login");
       const login = await app.inject({ method: "GET", url: "/login" });
       assert.equal(login.statusCode, 200);
-      assert.match(login.body, /Sign in/);
+      assert.match(login.body, /Войти в библиотеку/);
       const forged = await app.inject({
         method: "GET",
         url: "/",
@@ -50,7 +52,7 @@ test(
         headers: { cookie },
       });
       assert.equal(empty.statusCode, 200);
-      assert.match(empty.body, /class="empty"/);
+      assert.match(empty.body, /В каталоге пока нет книг/);
       assert.equal(bookIds(empty.body).length, 0);
 
       const inserted = await database.pool.query<{ id: string }>(
@@ -98,9 +100,27 @@ test(
       assert.deepEqual(bookIds(popularityAgain.body), byPopularity);
       assert.match(
         alphabetical.body,
-        new RegExp(`<li><a href="/books/${zebraId}">Zebra</a></li>`),
+        new RegExp(`<a class="book-title" href="/books/${zebraId}">Zebra</a>`),
       );
-      assert.doesNotMatch(alphabetical.body, /class="empty"/);
+      assert.match(
+        alphabetical.body,
+        new RegExp(
+          `<a class="book-cover cover-\\d+" href="/books/${zebraId}" aria-label="Открыть карточку книги: Zebra">`,
+        ),
+      );
+      const coverLinks = [
+        ...alphabetical.body.matchAll(
+          /<a class="book-cover[^>]*>[\s\S]*?<\/a>/g,
+        ),
+      ];
+      assert.equal(coverLinks.length, 4);
+      assert.ok(
+        coverLinks.every(([link]) => {
+          const contents = link.slice(link.indexOf(">") + 1, link.lastIndexOf("</a>"));
+          return !/<(?:a|button|form)\b/i.test(contents);
+        }),
+      );
+      assert.doesNotMatch(alphabetical.body, /class="empty-state"/);
       assert.match(alphabetical.body, /Tom &amp; Jerry/);
       assert.doesNotMatch(alphabetical.body, /Tom & Jerry/);
       assert.match(alphabetical.body, /1999/);

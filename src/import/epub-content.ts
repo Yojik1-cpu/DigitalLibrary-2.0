@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { plainTextFromXhtml } from "./epub-parser.js";
+import { plainTextFromXhtml } from "./epub-text.js";
 
 const require = createRequire(import.meta.url);
 const sanitizeHtml = require("sanitize-html") as (
@@ -62,7 +62,10 @@ function resolveLocalPath(baseFile: string, href: string): string | null {
   ) {
     return null;
   }
-  const stack = baseFile.split("/").slice(0, -1).filter((part) => part.length > 0);
+  const stack = baseFile
+    .split("/")
+    .slice(0, -1)
+    .filter((part) => part.length > 0);
   for (const part of bare.split("/")) {
     if (part === "" || part === ".") {
       continue;
@@ -80,7 +83,10 @@ function resolveLocalPath(baseFile: string, href: string): string | null {
 }
 
 function internalImagePath(sourcePath: string): string {
-  return `images/${sourcePath.split("/").map((part) => encodeURIComponent(part)).join("/")}`;
+  return `images/${sourcePath
+    .split("/")
+    .map((part) => encodeURIComponent(part))
+    .join("/")}`;
 }
 
 function rewriteImages(

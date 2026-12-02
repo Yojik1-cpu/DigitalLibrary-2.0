@@ -113,8 +113,8 @@ test(
           _csrf: csrf,
         }),
       });
-      assert.equal(blank.statusCode, 200);
-      assert.match(blank.body, /Title is required/);
+      assert.equal(blank.statusCode, 400);
+      assert.match(blank.body, /Укажите название книги/);
       assert.match(blank.body, /Kept author/);
       assert.match(blank.body, /Kept description/);
       const unchanged = await database.pool.query(
@@ -146,12 +146,12 @@ test(
           author: "",
           year: "",
           description: "A & bun",
-          tags: "folk, tale",
+          tags: "folk\ntale",
           _csrf: csrf,
         }),
       });
-      assert.equal(saved.statusCode, 302);
-      assert.equal(saved.headers.location, `/books/${bookId}`);
+      assert.equal(saved.statusCode, 303);
+      assert.equal(saved.headers.location, `/books/${bookId}?updated=1`);
 
       const details = await database.pool.query(
         "SELECT title, author, year, description, tags, open_count FROM books WHERE id = $1",

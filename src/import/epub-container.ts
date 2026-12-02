@@ -11,6 +11,15 @@ export type InspectedEpub =
   | { ok: true; opfPath: string; spine: EpubSpineItem[] }
   | { ok: false; error: "format" | "read" };
 
+export type LoadedEpub =
+  | {
+      ok: true;
+      opfPath: string;
+      spine: EpubSpineItem[];
+      files: ReadonlyMap<string, Buffer>;
+    }
+  | { ok: false; error: "format" | "read" };
+
 type XmlNode = Record<string, unknown>;
 
 const xmlParser = new XMLParser({
@@ -25,12 +34,18 @@ function extensionOf(filename: string): string {
 }
 
 function isSafeZipPath(name: string): boolean {
-  if (name.startsWith("/") || name.includes("\\") || name.includes("\0")) {
+  if (
+    !name ||
+    name.startsWith("/") ||
+    name.includes("\\") ||
+    name.includes("\0")
+  ) {
     return false;
   }
   const parts = name.split("/");
   return parts.every(
-    (part, index) => part !== ".." && (part !== "" || index === parts.length - 1),
+    (part, index) =>
+      part !== ".." && (part !== "" || index === parts.length - 1),
   );
 }
 
@@ -66,6 +81,7 @@ function readZip(
       }
 
       const entries = new Map<string, Buffer>();
+      const seenNames = new Set<string>();
       let totalUncompressed = 0;
       let count = 0;
       let settled = false;
@@ -89,6 +105,7 @@ function readZip(
         if (
           count > limits.maxEntries ||
           !isSafeZipPath(name) ||
+          seenNames.has(name) ||
           totalUncompressed > limits.maxUncompressedBytes ||
           (compressed > 0 &&
             uncompressed > limits.ratioMinBytes &&
@@ -97,6 +114,7 @@ function readZip(
           finish("read");
           return;
         }
+        seenNames.add(name);
         if (name.endsWith("/")) {
           zip.readEntry();
           return;
@@ -111,7 +129,10 @@ function readZip(
           let received = 0;
           stream.on("data", (chunk: Buffer) => {
             received += chunk.length;
-            if (received > entry.uncompressedSize || received > limits.maxUncompressedBytes) {
+            if (
+              received > entry.uncompressedSize ||
+              received > limits.maxUncompressedBytes
+            ) {
               stream.destroy();
               finish("read");
               return;
@@ -149,7 +170,10 @@ function parseXml(bytes: Buffer, limits: UploadLimits): XmlNode | "read" {
   }
 }
 
-function packagePath(containerXml: Buffer, limits: UploadLimits): string | "format" | "read" {
+function packagePath(
+  containerXml: Buffer,
+  limits: UploadLimits,
+): string | "format" | "read" {
   const parsed = parseXml(containerXml, limits);
   if (parsed === "read") {
     return "read";
@@ -172,7 +196,7 @@ function packagePath(containerXml: Buffer, limits: UploadLimits): string | "form
 function spineFromPackage(
   opfPath: string,
   opfBytes: Buffer,
-  entries: Map<string, Buffer>,
+  entries: ReadonlyMap<string, Buffer>,
   limits: UploadLimits,
 ): EpubSpineItem[] | "read" {
   const parsed = parseXml(opfBytes, limits);
@@ -180,7 +204,11 @@ function spineFromPackage(
     return "read";
   }
   const packageNode = parsed.package;
-  if (!isNode(packageNode) || !isNode(packageNode.manifest) || !isNode(packageNode.spine)) {
+  if (
+    !isNode(packageNode) ||
+    !isNode(packageNode.manifest) ||
+    !isNode(packageNode.spine)
+  ) {
     return "read";
   }
   const manifest = new Map<string, string>();
@@ -190,7 +218,10 @@ function spineFromPackage(
     if (!id || !href || !isSafeZipPath(href) || href.split("/").includes("..")) {
       return "read";
     }
-    const base = opfPath.split("/").slice(0, -1).filter((part) => part.length > 0);
+    const base = opfPath
+      .split("/")
+      .slice(0, -1)
+      .filter((part) => part.length > 0);
     const resolved = [...base, ...href.split("/")].join("/");
     if (!entries.has(resolved)) {
       return "read";
@@ -208,11 +239,11 @@ function spineFromPackage(
   return spine.filter((item): item is EpubSpineItem => item !== undefined);
 }
 
-export async function inspectEpub(
+export async function loadEpub(
   filename: string,
   bytes: Uint8Array,
   limits: UploadLimits = uploadLimits,
-): Promise<InspectedEpub> {
+): Promise<LoadedEpub> {
   if (extensionOf(filename) !== ".epub") {
     return { ok: false, error: "format" };
   }
@@ -245,5 +276,16 @@ export async function inspectEpub(
   if (spine === "read") {
     return { ok: false, error: "read" };
   }
-  return { ok: true, opfPath, spine };
+  return { ok: true, opfPath, spine, files: entries };
+}
+
+export async function inspectEpub(
+  filename: string,
+  bytes: Uint8Array,
+  limits: UploadLimits = uploadLimits,
+): Promise<InspectedEpub> {
+  const loaded = await loadEpub(filename, bytes, limits);
+  return loaded.ok
+    ? { ok: true, opfPath: loaded.opfPath, spine: loaded.spine }
+    : loaded;
 }

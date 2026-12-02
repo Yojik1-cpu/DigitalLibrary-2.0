@@ -20,18 +20,29 @@ Digital Library server scaffold.
   environment variables.
 - PostgreSQL migrations create the users table, and authentication exposes
   signed sessions with the user's role.
-- The frontend remains a dependency-free demonstration shell; its contract
-  names EPUB sections rather than page numbers and includes the authenticated
-  user's role.
+- The desktop frontend is served by the Fastify app at `/login`, `/`,
+  `/my-requests`, `/requests`, `/books/:bookId/edit`, and
+  `/manage-books/upload` and `/manage-books/review/:draftId`; shared CSS and
+  JavaScript are served from `/assets/` and copied into the production build.
+- Book metadata is stored in `books` (`title`, `author`, `year`, `description`,
+  and `tags`). Librarians edit those fields at `/books/:bookId/edit`; requests
+  use the existing signed-in session and session-bound CSRF token.
+- EPUB imports are parsed before any catalog rows are created. Extracted
+  metadata and content are stored in session-bound upload-draft tables for one
+  hour; the explicit review save writes the book and its content atomically,
+  while cancellation or expiry removes the draft.
+- The standalone `frontend/index.html` remains a local-only demonstration
+  shell; product UI routes use server-rendered templates and existing backend
+  behavior.
 
-## Explicitly out of scope for this stage
+## Product scope
 
-Catalog/search APIs, EPUB import and processing, reader backend behavior, and
-production frontend implementation are not included.
+Metadata editing and librarian EPUB import are implemented on the integrated
+desktop pages. Catalog search and a full EPUB reader remain outside the current
+product flow.
 
 ## Open decisions
 
 - API versioning, error response shape, and request validation policy.
-- Catalog metadata model and EPUB storage/processing strategy.
-- Frontend framework, hosting, and server/API integration details.
+- Frontend framework and hosting beyond the current Fastify-rendered pages.
 - Production observability, deployment topology, and secret management.

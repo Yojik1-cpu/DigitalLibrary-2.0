@@ -1,14 +1,39 @@
 <!doctype html>
-<html lang="en">
+<html lang="ru">
   <head>
     <meta charset="utf-8">
-    <title>Request moderation</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Модерация заявок · Digital Library</title>
+    <link rel="stylesheet" href="/assets/library.css">
+    <script src="/assets/library.js" defer></script>
   </head>
   <body>
-    <main>
-      <h1>Pending requests</h1>
-      <p class="error" role="alert">{{error}}</p>
-      <section aria-label="Pending requests">
+    <header class="site-header">
+      <div class="topbar">
+        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span>Digital Library</span></a>
+        <nav class="site-navigation" aria-label="Main navigation">{{navigation}}</nav>
+        {{account}}
+      </div>
+    </header>
+    <main class="page">
+      <section class="page-heading">
+        <div>
+          <p class="eyebrow">Рабочее пространство библиотекаря</p>
+          <h1>Модерация заявок</h1>
+          <p class="page-description">Рассматривайте предложения читателей и отмечайте решение по каждой заявке.</p>
+        </div>
+      </section>
+      <section class="moderation-section" aria-label="Список заявок">
+        <nav class="request-tabs" aria-label="Фильтр заявок">
+          <a class="{{pendingClass}}" aria-current="{{pendingCurrent}}" href="/requests">Новые</a>
+          <a class="{{inProgressClass}}" aria-current="{{inProgressCurrent}}" href="/requests?status=in_progress">В работе</a>
+          <a class="{{closedClass}}" aria-current="{{closedCurrent}}" href="/requests?status=closed">История</a>
+        </nav>
+        <div class="section-heading">
+          <p class="eyebrow">{{requestEyebrow}}</p>
+          <h2>{{requestHeading}}</h2>
+        </div>
+        <p class="form-error" role="alert">{{error}}</p>
         {{requests}}
       </section>
     </main>

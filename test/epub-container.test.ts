@@ -2,10 +2,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { uploadLimits } from "../src/import/limits.js";
-import { inspectEpub } from "../src/import/epub-container.js";
-import { buildEpub, buildZip, containerXml, packageXml, sampleEpub } from "./fixtures/epub-builder.js";
+import { inspectEpub, loadEpub } from "../src/import/epub-container.js";
+import {
+  buildEpub,
+  buildZip,
+  containerXml,
+  packageXml,
+  sampleEpub,
+} from "./fixtures/epub-builder.js";
 
-test("a fixture with a package document and spine is accepted", async () => {
+test("a package document and spine are accepted and archive entries are available", async () => {
   const result = await inspectEpub("sample.epub", sampleEpub());
   assert.deepEqual(result, {
     ok: true,
@@ -15,18 +21,29 @@ test("a fixture with a package document and spine is accepted", async () => {
       { id: "chapter-2", href: "OEBPS/chap2.xhtml" },
     ],
   });
+  const loaded = await loadEpub("sample.epub", sampleEpub());
+  assert.equal(loaded.ok, true);
+  if (loaded.ok) {
+    assert.equal(loaded.files.has("OEBPS/chap1.xhtml"), true);
+  }
 });
 
-test("an audio file and a zip that is not an epub are format errors", async () => {
-  const mp3 = await inspectEpub("song.mp3", Buffer.from("not audio, but not an epub"));
-  const zip = await inspectEpub("notes.zip", buildZip({ "hello.txt": "hello" }));
-  const renamed = await inspectEpub(
-    "book.epub",
-    buildZip({ "hello.txt": "hello" }),
+test("extension and EPUB container signature are validated", async () => {
+  assert.deepEqual(
+    await inspectEpub("song.mp3", Buffer.from("not an epub")),
+    { ok: false, error: "format" },
   );
-  assert.deepEqual(mp3, { ok: false, error: "format" });
-  assert.deepEqual(zip, { ok: false, error: "format" });
-  assert.deepEqual(renamed, { ok: false, error: "format" });
+  assert.deepEqual(
+    await inspectEpub("notes.zip", buildZip({ "hello.txt": "hello" })),
+    { ok: false, error: "format" },
+  );
+  assert.deepEqual(
+    await inspectEpub(
+      "book.epub",
+      buildZip({ "hello.txt": "hello" }),
+    ),
+    { ok: false, error: "format" },
+  );
 });
 
 test("a broken package document is a read error", async () => {
@@ -39,7 +56,7 @@ test("a broken package document is a read error", async () => {
   assert.deepEqual(await inspectEpub("broken.epub", broken), { ok: false, error: "read" });
 });
 
-test("zip bombs, parent paths, and external xml entities are rejected", async () => {
+test("archive size, expansion, traversal, and XML entities are bounded or rejected", async () => {
   const bomb = buildEpub({
     "META-INF/container.xml": containerXml(),
     "OEBPS/content.opf": packageXml(),
@@ -48,7 +65,10 @@ test("zip bombs, parent paths, and external xml entities are rejected", async ()
   });
   const traversed = buildEpub({
     "META-INF/container.xml": containerXml(),
-    "OEBPS/content.opf": packageXml().replace('href="chap1.xhtml"', 'href="../secret.txt"'),
+    "OEBPS/content.opf": packageXml().replace(
+      'href="chap1.xhtml"',
+      'href="../secret.txt"',
+    ),
     "OEBPS/chap1.xhtml": "<p>One</p>",
     "OEBPS/chap2.xhtml": "<p>Two</p>",
     "../secret.txt": "secret",
@@ -67,9 +87,25 @@ test("zip bombs, parent paths, and external xml entities are rejected", async ()
   });
 
   assert.deepEqual(
-    await inspectEpub("bomb.epub", bomb, { ...uploadLimits, maxUncompressedBytes: 1000 }),
+    await inspectEpub("large.epub", sampleEpub(), {
+      ...uploadLimits,
+      maxCompressedBytes: 10,
+    }),
     { ok: false, error: "read" },
   );
-  assert.deepEqual(await inspectEpub("escape.epub", traversed), { ok: false, error: "read" });
-  assert.deepEqual(await inspectEpub("entity.epub", entity), { ok: false, error: "read" });
+  assert.deepEqual(
+    await inspectEpub("bomb.epub", bomb, {
+      ...uploadLimits,
+      maxUncompressedBytes: 1000,
+    }),
+    { ok: false, error: "read" },
+  );
+  assert.deepEqual(await inspectEpub("escape.epub", traversed), {
+    ok: false,
+    error: "read",
+  });
+  assert.deepEqual(await inspectEpub("entity.epub", entity), {
+    ok: false,
+    error: "read",
+  });
 });

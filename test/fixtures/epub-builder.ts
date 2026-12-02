@@ -53,7 +53,9 @@ export function sampleEpub(): Uint8Array {
   return buildEpub({
     "META-INF/container.xml": containerXml(),
     "OEBPS/content.opf": packageXml(),
-    "OEBPS/chap1.xhtml": "<html><body><p>One</p></body></html>",
-    "OEBPS/chap2.xhtml": "<html><body><p>Two</p></body></html>",
+    "OEBPS/chap1.xhtml":
+      "<html><body><h1>Chapter One</h1><p>One</p></body></html>",
+    "OEBPS/chap2.xhtml":
+      "<html><body><h1>Chapter Two</h1><p>Two</p></body></html>",
   });
 }

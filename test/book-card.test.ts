@@ -44,13 +44,6 @@ test(
          RETURNING id`,
       );
       const kolobokId = kolobok.rows[0].id;
-      const kolobokSection = await database.pool.query<{ id: string }>(
-        `INSERT INTO sections (book_id, ordinal, title, plain_text, safe_html)
-         VALUES ($1, 1, 'Start', 'Once there was a bun.', '<p>Once.</p>')
-         RETURNING id`,
-        [kolobokId],
-      );
-
       const card = await app.inject({
         method: "GET",
         url: `/books/${kolobokId}`,
@@ -64,14 +57,11 @@ test(
       assert.doesNotMatch(card.body, /class="author"/);
       assert.doesNotMatch(card.body, /class="year"/);
       assert.doesNotMatch(card.body, /class="tags"/);
-      assert.doesNotMatch(card.body, /Contents/);
-      assert.match(
-        card.body,
-        new RegExp(
-          `href="/reader/${kolobokId}\\?sectionId=${kolobokSection.rows[0].id}&amp;offset=0"`,
-        ),
-      );
-      assert.match(card.body, new RegExp(`href="/reader/${kolobokId}\\?entry=continue"`));
+      assert.doesNotMatch(card.body, /Содержание/);
+      assert.match(card.body, /href="\/assets\/library\.css"/);
+      assert.match(card.body, /class="site-navigation"/);
+      assert.match(card.body, /href="\/">Вернуться в каталог/);
+      assert.doesNotMatch(card.body, /\/reader\//);
 
       const guide = await database.pool.query<{ id: string }>(
         `INSERT INTO books (title, author, year, description, tags, open_count)
@@ -104,7 +94,7 @@ test(
       assert.match(guideCard.body, /class="author">People</);
       assert.match(guideCard.body, /class="year">2020</);
       assert.match(guideCard.body, /folk/);
-      assert.match(guideCard.body, /Contents/);
+      assert.match(guideCard.body, /Содержание/);
       assert.ok(guideCard.body.indexOf("start") < guideCard.body.indexOf("end"));
       assert.match(
         guideCard.body,
@@ -114,16 +104,7 @@ test(
         guideCard.body,
         new RegExp(`data-section-id="${sections.rows[1].id}"`),
       );
-      assert.match(
-        guideCard.body,
-        new RegExp(
-          `href="/reader/${guideId}\\?sectionId=${sections.rows[0].id}&amp;offset=0"`,
-        ),
-      );
-      assert.doesNotMatch(
-        guideCard.body,
-        new RegExp(`sectionId=${sections.rows[1].id}`),
-      );
+      assert.doesNotMatch(guideCard.body, /\/reader\//);
 
       await app.inject({
         method: "GET",

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Проверка книги · Digital Library</title>
+    <link rel="stylesheet" href="/assets/library.css">
+    <script src="/assets/library.js" defer></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="topbar">
+        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span>Digital Library</span></a>
+        <nav class="site-navigation" aria-label="Main navigation">{{navigation}}</nav>
+        {{account}}
+      </div>
+    </header>
+    <main class="page upload-page">
+      <section class="page-heading">
+        <div>
+          <p class="eyebrow">Управление книгами</p>
+          <h1>Проверьте метаданные книги</h1>
+          <p class="page-description">Исправьте сведения, если нужно. Книга появится в каталоге после сохранения.</p>
+        </div>
+      </section>
+      <section class="upload-review-summary" aria-label="Содержимое EPUB">
+        <h2>Содержимое файла</h2>
+        <p>Разделов: <strong>{{sectionCount}}</strong></p>
+        <p>Иллюстраций: <strong>{{imageCount}}</strong></p>
+      </section>
+      <section class="upload-panel upload-review-panel" aria-label="Метаданные книги">
+        <form class="metadata-form" method="post" action="/manage-books/review/{{draftId}}/save">
+          <input type="hidden" name="_csrf" value="{{csrfToken}}">
+          <label for="title">Название</label>
+          <input id="title" name="title" value="{{title}}" required>
+          <label for="author">Автор</label>
+          <input id="author" name="author" value="{{author}}">
+          <label for="year">Год издания</label>
+          <input id="year" name="year" type="number" min="1" max="9999" step="1" value="{{year}}">
+          <label for="description">Описание</label>
+          <textarea id="description" name="description" rows="5">{{description}}</textarea>
+          <label for="tags">Теги</label>
+          <textarea id="tags" name="tags" rows="4" aria-describedby="tags-help">{{tags}}</textarea>
+          <p id="tags-help" class="form-help">Каждый тег — на отдельной строке.</p>
+          <p class="form-error" role="alert">{{error}}</p>
+          <div class="upload-review-actions">
+            <button class="primary-button" type="submit">Сохранить книгу</button>
+            <button class="text-button" type="submit" formaction="/manage-books/review/{{draftId}}/cancel">Отменить загрузку</button>
+          </div>
+        </form>
+      </section>
+    </main>
+  </body>
+</html>
