@@ -136,8 +136,10 @@ test("server pages use integrated styles and role-aware application navigation",
       url: "/assets/library.js",
     });
     assert.equal(css.headers["content-type"], "text/css; charset=utf-8");
-    assert.match(css.body, /\.catalog-grid/);
-    assert.match(css.body, /@media \(min-width: 885px\)/);
+    const baseStyles = css.body.split("@media", 1)[0];
+    assert.match(baseStyles, /\.catalog-grid\s*\{[^}]*display:\s*grid/);
+    assert.match(baseStyles, /\.book-summary\s*\{[^}]*display:\s*grid/);
+    assert.match(baseStyles, /\.group-actions\s*\{[^}]*display:\s*flex/);
     assert.match(css.body, /\.book-cover:focus-visible/);
     assert.match(css.body, /\.login-intro \{[^}]*align-items: center/);
     assert.match(css.body, /@media \(max-width: 884px\)/);
@@ -181,6 +183,7 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.match(bookCard.body, /aria-current="page">Каталог/);
     assert.match(bookCard.body, /Вернуться в каталог/);
     assert.match(bookCard.body, /data-group-picker-book="7"/);
+    assert.match(bookCard.body, />В группы<\/button>/);
     assert.match(
       bookCard.body,
       /<div class="book-card-actions">[\s\S]*href="\/">Вернуться в каталог<\/a>[\s\S]*data-group-picker-book="7"/,

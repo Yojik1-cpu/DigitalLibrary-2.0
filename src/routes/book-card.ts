@@ -85,7 +85,7 @@ function cardMarkup(
     : "";
   const groupButton =
     role === "reader"
-      ? `<button class="group-picker-trigger" type="button" data-group-picker-book="${escapeHtml(book.id)}" aria-haspopup="dialog" aria-controls="group-picker-dialog" aria-label="Группы для книги «${escapeHtml(book.title)}»">Добавить в группу</button>`
+      ? `<button class="group-picker-trigger" type="button" data-group-picker-book="${escapeHtml(book.id)}" aria-haspopup="dialog" aria-controls="group-picker-dialog" aria-label="В группы · ${escapeHtml(book.title)}">В группы</button>`
       : "";
   const groupFeedback = groupCreated
     ? `<p class="form-success" role="status">Книга добавлена в вашу первую группу.</p>`
