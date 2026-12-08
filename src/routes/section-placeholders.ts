@@ -42,26 +42,6 @@ export function registerSectionPlaceholderRoutes(
   app: FastifyInstance,
   options: PlaceholderOptions,
 ): void {
-  app.get("/my-library", async (request, reply) => {
-    const access = await requireUser(request, options);
-    if (isHttpError(access)) {
-      return reply.redirect("/login");
-    }
-
-    const reader = requireRole(access.user, "reader");
-    if (isHttpError(reader)) {
-      return deny(reply, reader);
-    }
-
-    reply.type("text/html; charset=utf-8");
-    return renderApplicationPage(
-      await readFile(viewPath("my-library.html"), "utf8"),
-      {},
-      reader.role,
-      "my-library",
-    );
-  });
-
   app.get("/manage-books", async (request, reply) => {
     const access = await requireUser(request, options);
     if (isHttpError(access)) {

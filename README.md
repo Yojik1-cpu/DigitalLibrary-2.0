@@ -97,7 +97,7 @@ Run checks with `npm.cmd run typecheck` and `npm.cmd test`.
 
 The desktop product pages are server-rendered at `/login`, `/`, `/books/:bookId`,
 `/books/:bookId/edit`, `/books/:bookId/read`, `/my-groups`,
-`/my-groups/:groupId`, `/my-requests`, `/my-library`,
+`/my-groups/:groupId`, `/my-requests`,
 `/requests`, `/manage-books`, `/manage-books/upload`, and
 `/manage-books/review/:draftId`. Librarians can edit book metadata and review
 EPUB metadata before explicitly saving an upload from the integrated
