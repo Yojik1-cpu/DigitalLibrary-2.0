@@ -49,16 +49,13 @@ function tagsMarkup(tags: readonly string[] | null): string {
   return `<ul class="tags">${visible.map((tag) => `<li>${escapeHtml(tag)}</li>`).join("")}</ul>`;
 }
 
-function contentsMarkup(entries: readonly TocRow[]): string {
+function contentsMarkup(bookId: string, entries: readonly TocRow[]): string {
   if (entries.length === 0) {
     return "";
   }
   const items = entries.map((entry) => {
-    const anchor = filled(entry.anchor);
-    const position = anchor
-      ? ` <span class="anchor">${escapeHtml(anchor)}</span>`
-      : "";
-    return `<li data-section-id="${escapeHtml(entry.section_id)}">${escapeHtml(entry.title)}${position}</li>`;
+    const url = `/reader/${encodeURIComponent(bookId)}?sectionId=${encodeURIComponent(entry.section_id)}&offset=0`;
+    return `<li data-section-id="${escapeHtml(entry.section_id)}"><a href="${escapeHtml(url)}">${escapeHtml(entry.title)}</a></li>`;
   });
   return `<section class="contents"><h2>Содержание</h2><ol>${items.join("")}</ol></section>`;
 }
@@ -95,7 +92,10 @@ function cardMarkup(
   return `<article class="book-detail">
     <div class="book-card-actions">
       <a class="text-button book-back" href="/">Вернуться в каталог</a>
+      <a class="text-button" href="/reader/${escapeHtml(book.id)}">Читать с начала</a>
+      ${role === "reader" ? `<a class="text-button" href="/reader/${escapeHtml(book.id)}?entry=continue">Продолжить чтение</a>` : ""}
       ${groupButton}
+      ${role === "reader" ? `<a class="text-button" href="/books/${escapeHtml(book.id)}/bookmarks">Закладки книги</a>` : ""}
     </div>
     <div class="book-summary">
       <div class="book-detail-cover book-cover cover-${coverVariant}" aria-hidden="true"><span>${escapeHtml(book.title)}</span></div>
@@ -111,7 +111,7 @@ function cardMarkup(
         ${groupFeedback}
       </div>
     </div>
-    ${contentsMarkup(contents)}
+    ${contentsMarkup(book.id, contents)}
   </article>`;
 }
 

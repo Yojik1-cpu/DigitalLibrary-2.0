@@ -7,6 +7,7 @@ import { registerBookCardRoutes } from "./routes/book-card.js";
 import { registerBookMetadataEditRoutes } from "./routes/book-metadata-edit.js";
 import { registerBookUploadRoutes } from "./routes/book-upload.js";
 import { registerBookmarkRoutes } from "./routes/bookmarks.js";
+import { registerBookmarkListRoutes } from "./routes/bookmark-lists.js";
 import {
   registerBookDeleteRoutes,
   type BookDeleteDatabase,
@@ -17,12 +18,23 @@ import { registerGroupsRoutes } from "./routes/groups.js";
 import { registerGroupBooksRoutes } from "./routes/group-books.js";
 import { registerLibrarianRequestsRoutes } from "./routes/requests-librarian.js";
 import { registerReaderRequestsRoutes } from "./routes/requests-reader.js";
+import { registerReadingStateRoutes } from "./routes/reading-state.js";
+import { registerReaderContentRoutes } from "./routes/reader-content.js";
 import { registerSectionPlaceholderRoutes } from "./routes/section-placeholders.js";
+import { registerReaderShellRoutes } from "./routes/reader-shell.js";
 import { uploadLimits, type UploadLimits } from "./import/limits.js";
+import { EmbeddingQueue } from "./embedding/queue.js";
+
+declare module "fastify" {
+  interface FastifyInstance {
+    embeddingQueue: EmbeddingQueue;
+  }
+}
 
 export type AppOptions = Omit<Partial<AuthRouteOptions>, "database"> & {
   database?: BookDeleteDatabase;
   uploadLimits?: UploadLimits;
+  embeddingQueue?: EmbeddingQueue;
   logger?: boolean;
 };
 
@@ -42,6 +54,9 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
   }
 
   const app = Fastify({ logger: options.logger ?? false });
+  const embeddingQueue = options.embeddingQueue ?? new EmbeddingQueue();
+  app.decorate("embeddingQueue", embeddingQueue);
+  app.addHook("onClose", () => embeddingQueue.close());
   const effectiveUploadLimits = options.uploadLimits ?? uploadLimits;
   app.register(multipart, {
     limits: {
@@ -67,6 +82,7 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
   registerBookMetadataEditRoutes(app, { database, sessionSecret });
   registerBookDeleteRoutes(app, { database, sessionSecret });
   registerBookmarkRoutes(app, { database, sessionSecret });
+  registerBookmarkListRoutes(app, { database, sessionSecret });
   registerGroupsRoutes(app, { database, sessionSecret });
   registerGroupBooksRoutes(app, { database, sessionSecret });
   registerBookUploadRoutes(app, {
@@ -76,7 +92,10 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
   });
   registerLibrarianRequestsRoutes(app, { database, sessionSecret });
   registerReaderRequestsRoutes(app, { database, sessionSecret });
+  registerReadingStateRoutes(app, { database, sessionSecret });
+  registerReaderContentRoutes(app, { database, sessionSecret });
   registerSectionPlaceholderRoutes(app, { database, sessionSecret });
+  registerReaderShellRoutes(app, { database, sessionSecret });
   app.get("/health", async () => ({
     status: "ok",
   }));

@@ -194,7 +194,7 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.doesNotMatch(bookCard.body, /class="first-group-panel"/);
     assert.match(bookCard.body, /Opening chapter/);
     assert.doesNotMatch(bookCard.body, /edit-book-link|Редактировать/);
-    assert.doesNotMatch(bookCard.body, /book-reader-link/);
+    assert.match(bookCard.body, /href="\/reader\/7\?entry=continue">Продолжить чтение/);
 
     const librarianBookCard = await librarianApp.inject({
       method: "GET",
@@ -207,16 +207,15 @@ test("server pages use integrated styles and role-aware application navigation",
       /href="\/books\/7\/edit">Редактировать/,
     );
 
-    const readingPlaceholder = await readerApp.inject({
+    const reading = await readerApp.inject({
       method: "GET",
       url: "/books/7/read",
       headers: { cookie: readerCookie },
     });
-    assert.equal(readingPlaceholder.statusCode, 200);
-    assert.match(readingPlaceholder.body, /A &lt;safe&gt; book/);
-    assert.doesNotMatch(readingPlaceholder.body, /A <safe> book/);
-    assert.match(readingPlaceholder.body, /href="\/books\/7">Вернуться к карточке/);
-    assert.doesNotMatch(readingPlaceholder.body, /недоступно|не подключено/);
+    assert.equal(reading.statusCode, 200);
+    assert.match(reading.body, /data-book-id="7"/);
+    assert.match(reading.body, /A &lt;safe&gt; book/);
+    assert.doesNotMatch(reading.body, /A <safe> book/);
 
     const missingBookPlaceholder = await missingBookReaderApp.inject({
       method: "GET",

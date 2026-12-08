@@ -24,11 +24,19 @@
         <div class="catalog-tools">
           <span class="sort-label">Сортировка</span>
           <nav class="sort-options" aria-label="Sort books">
-            <a class="{{alphabeticalClass}}" aria-current="{{alphabeticalCurrent}}" href="/?sort=alphabetical">По названию</a>
-            <a class="{{popularityClass}}" aria-current="{{popularityCurrent}}" href="/?sort=popularity">Популярные</a>
+            <a class="{{alphabeticalClass}}" aria-current="{{alphabeticalCurrent}}" href="{{alphabeticalHref}}">По названию</a>
+            <a class="{{popularityClass}}" aria-current="{{popularityCurrent}}" href="{{popularityHref}}">Популярные</a>
           </nav>
         </div>
       </section>
+      <form class="catalog-search" action="/" method="get" role="search">
+        <label for="catalog-query">Поиск книг</label>
+        <div class="catalog-search-controls">
+          <input id="catalog-query" name="q" type="search" value="{{searchQuery}}" placeholder="Название, автор или описание">
+          <input name="sort" type="hidden" value="{{searchSort}}">
+          <button class="primary-button" type="submit">Найти</button>
+        </div>
+      </form>
       <section aria-label="Books in the catalog">
         {{books}}
       </section>

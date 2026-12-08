@@ -2,14 +2,14 @@
 
 ## Teammate setup
 
-Prerequisites: Node.js 22 or newer and Docker Desktop. Clone the repository,
-then switch to the integration branch:
+Prerequisites are Node.js 22 or newer and Docker Desktop.
 
 ```powershell
 git clone https://github.com/Yojik1-cpu/DigitalLibrary-2.0.git
 Set-Location DigitalLibrary-2.0
-git switch feature/integration-foundation
 npm.cmd ci
+npm.cmd --prefix web/reader ci
+npm.cmd --prefix web/reader run build
 ```
 
 Start PostgreSQL and configure the backend connection:
@@ -29,7 +29,6 @@ in the database that was actually migrated.
 Run the checks and build:
 
 ```powershell
-npm.cmd test
 npm.cmd run typecheck
 npm.cmd run frontend:typecheck
 npm.cmd run build
@@ -72,8 +71,9 @@ librarians review and can edit the extracted metadata at
 of contents, and supported local images enter the catalog only after the
 librarian explicitly saves. Review drafts are server-stored, bound to the
 current session, and expire after one hour; the source EPUB archive is not
-retained. EPUB reading and registration/account creation are outside the
-current product flow. The migration integration test requires a
+retained. The reader opens saved EPUB sections with their local images and can
+jump to a bookmark's stable position. The catalog searches book metadata.
+Registration remains outside the current product flow. The migration integration test requires a
 `TEST_DATABASE_URL` that differs from `DATABASE_URL`; without it the test is
 reported as skipped rather than touching the development database.
 
@@ -96,13 +96,15 @@ Run checks with `npm.cmd run typecheck` and `npm.cmd test`.
 ## Frontend
 
 The desktop product pages are server-rendered at `/login`, `/`, `/books/:bookId`,
-`/books/:bookId/edit`, `/books/:bookId/read`, `/my-groups`,
+`/books/:bookId/edit`, `/reader/:bookId`, `/my-bookmarks`, `/my-groups`,
 `/my-groups/:groupId`, `/my-requests`,
 `/requests`, `/manage-books`, `/manage-books/upload`, and
 `/manage-books/review/:draftId`. Librarians can edit book metadata and review
 EPUB metadata before explicitly saving an upload from the integrated
 interface. Styles and login/sign-out interactions are served by the same app;
-no separate frontend server is needed. The standalone
+no separate frontend server is needed. The reader uses the Vite build in
+`dist/reader`. Rebuild it with `npm.cmd --prefix web/reader run build` after
+editing reader sources. The standalone
 `frontend/index.html` remains a local-only demonstration shell and is not the
 authenticated product UI.
 
