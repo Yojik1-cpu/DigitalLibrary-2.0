@@ -385,6 +385,10 @@ test(
       });
       assert.equal(card.statusCode, 200);
       assert.match(card.body, /data-group-picker-book/);
+      assert.match(
+        card.body,
+        /<div class="book-card-actions">[\s\S]*href="\/">Вернуться в каталог<\/a>[\s\S]*data-group-picker-book/,
+      );
       assert.doesNotMatch(card.body, /class="first-group-panel"/);
       const emptyPicker = await app.inject({
         method: "GET",

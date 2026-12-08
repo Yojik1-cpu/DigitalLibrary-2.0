@@ -49,14 +49,10 @@ function bookItem(
       ? `<form method="post" action="/books/${escapeHtml(String(book.id))}/delete" data-confirm="Удалить эту книгу? Это действие нельзя отменить."><input type="hidden" name="_csrf" value="${escapeHtml(csrfToken)}"><button class="delete-book" type="submit">Удалить книгу</button></form>`
       : "";
   const bookUrl = `/books/${escapeHtml(String(book.id))}`;
-  const groupPickerButton =
-    role === "reader"
-      ? `<button class="catalog-group-button" type="button" data-group-picker-book="${escapeHtml(String(book.id))}" aria-haspopup="dialog" aria-controls="group-picker-dialog" aria-label="Группы для книги «${escapeHtml(book.title)}»">В группы</button>`
-      : "";
   return `<li>
     <a class="book-cover cover-${coverVariant}" href="${bookUrl}" aria-label="Открыть карточку книги: ${escapeHtml(book.title)}"><span>${escapeHtml(book.title)}</span></a>
     <a class="book-title" href="${bookUrl}">${escapeHtml(book.title)}</a>
-    ${suffix}${groupPickerButton}${deleteForm}
+    ${suffix}${deleteForm}
   </li>`;
 }
 
@@ -95,7 +91,7 @@ export function registerCatalogRoutes(
     const csrfToken = csrfTokenForSession(access.sessionToken, options.sessionSecret);
     const content = template.replace(
       "{{books}}",
-      `${booksMarkup(books.rows, access.user.role, csrfToken)}${access.user.role === "reader" ? '<dialog class="group-picker-dialog" id="group-picker-dialog" aria-label="Добавить книгу в группу"><div data-group-picker-content role="status">Загрузка списка групп…</div></dialog>' : ""}`,
+      booksMarkup(books.rows, access.user.role, csrfToken),
     );
     const alphabetical = request.query.sort !== "popularity";
     return renderApplicationPage(

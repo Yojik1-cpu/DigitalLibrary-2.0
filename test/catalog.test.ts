@@ -115,11 +115,8 @@ test(
         ),
       ];
       assert.equal(coverLinks.length, 4);
-      assert.equal(
-        [...alphabetical.body.matchAll(/data-group-picker-book=/g)].length,
-        4,
-      );
-      assert.match(alphabetical.body, /aria-haspopup="dialog"/);
+      assert.doesNotMatch(alphabetical.body, /data-group-picker-book=/);
+      assert.doesNotMatch(alphabetical.body, /group-picker-dialog/);
       assert.ok(
         coverLinks.every(([link]) => {
           const contents = link.slice(link.indexOf(">") + 1, link.lastIndexOf("</a>"));

@@ -157,8 +157,8 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.equal(readerCatalog.statusCode, 200);
     assert.match(readerCatalog.body, /href="\/my-requests"/);
     assert.match(readerCatalog.body, /href="\/my-groups">Мои группы/);
-    assert.match(readerCatalog.body, /data-group-picker-book="7"/);
-    assert.match(readerCatalog.body, /id="group-picker-dialog"/);
+    assert.doesNotMatch(readerCatalog.body, /data-group-picker-book=/);
+    assert.doesNotMatch(readerCatalog.body, /group-picker-dialog/);
     assert.doesNotMatch(readerCatalog.body, /data-confirm=/);
     assert.match(readerCatalog.body, /A &lt;safe&gt; book/);
     assert.match(
@@ -181,6 +181,10 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.match(bookCard.body, /aria-current="page">Каталог/);
     assert.match(bookCard.body, /Вернуться в каталог/);
     assert.match(bookCard.body, /data-group-picker-book="7"/);
+    assert.match(
+      bookCard.body,
+      /<div class="book-card-actions">[\s\S]*href="\/">Вернуться в каталог<\/a>[\s\S]*data-group-picker-book="7"/,
+    );
     assert.match(bookCard.body, /aria-haspopup="dialog"/);
     assert.match(bookCard.body, /id="group-picker-dialog"/);
     assert.doesNotMatch(bookCard.body, /class="first-group-panel"/);

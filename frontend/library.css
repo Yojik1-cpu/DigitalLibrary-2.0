@@ -115,8 +115,10 @@ h1, h2, p { margin-top: 0; }
 .group-book-list li { min-width: 0; display: grid; grid-template-columns: 58px minmax(0, 1fr); align-items: center; gap: 12px; }
 .group-book-list .book-cover { width: 58px; }
 .group-book-list .book-title { display: block; margin-top: 0; }
-.catalog-group-button, .group-picker-trigger { min-height: 34px; margin-top: 8px; padding: 6px 11px; border: 1px solid var(--line); border-radius: 5px; background: #fff; color: var(--ink); font-size: .74rem; font-weight: 600; }
-.catalog-group-button:hover, .group-picker-trigger:hover { background: #f7f7f7; }
+.book-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 24px; }
+.book-card-actions .book-back { margin: 0; }
+.group-picker-trigger { min-height: 34px; padding: 6px 11px; border: 1px solid var(--line); border-radius: 5px; background: #fff; color: var(--ink); font-size: .74rem; font-weight: 600; }
+.group-picker-trigger:hover { background: #f7f7f7; }
 .group-picker-dialog { width: min(520px, calc(100vw - 24px)); max-width: none; max-height: min(85dvh, 740px); padding: 0; overflow: auto; border: 1px solid #e5e5e7; border-radius: 10px; background: #fff; color: #292a2b; box-shadow: 0 18px 60px #00000024; font-family: inherit; }
 .group-picker-dialog::backdrop { background: #17171966; }
 .group-picker-content { padding: 22px; }
@@ -247,7 +249,7 @@ h1, h2, p { margin-top: 0; }
 }
 
 @media (max-width: 884px) {
-  .catalog-group-button, .group-picker-trigger { min-height: 40px; padding: 8px 12px; border: 1px solid #dedee0; border-radius: 6px; background: #fff; color: #292a2b; font: inherit; font-size: .82rem; }
+  .group-picker-trigger { min-height: 40px; padding: 8px 12px; border: 1px solid #dedee0; border-radius: 6px; background: #fff; color: #292a2b; font: inherit; font-size: .82rem; }
   .group-picker-dialog { width: calc(100vw - 24px); max-width: none; max-height: 85dvh; padding: 0; overflow: auto; border: 1px solid #e5e5e7; border-radius: 10px; background: #fff; color: #292a2b; box-shadow: 0 18px 60px #00000024; font-family: system-ui, sans-serif; }
   .group-picker-dialog::backdrop { background: #17171966; }
   .group-picker-content { padding: 18px; }

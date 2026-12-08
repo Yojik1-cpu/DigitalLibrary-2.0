@@ -85,7 +85,7 @@ function cardMarkup(
     : "";
   const groupButton =
     role === "reader"
-      ? `<button class="group-picker-trigger" type="button" data-group-picker-book="${escapeHtml(book.id)}" aria-haspopup="dialog" aria-controls="group-picker-dialog" aria-label="Группы для книги «${escapeHtml(book.title)}»">В группы</button>`
+      ? `<button class="group-picker-trigger" type="button" data-group-picker-book="${escapeHtml(book.id)}" aria-haspopup="dialog" aria-controls="group-picker-dialog" aria-label="Группы для книги «${escapeHtml(book.title)}»">Добавить в группу</button>`
       : "";
   const groupFeedback = groupCreated
     ? `<p class="form-success" role="status">Книга добавлена в вашу первую группу.</p>`
@@ -93,7 +93,10 @@ function cardMarkup(
       ? `<p class="form-success" role="status">Список групп обновлён.</p>`
       : "";
   return `<article class="book-detail">
-    <a class="text-button book-back" href="/">Вернуться в каталог</a>
+    <div class="book-card-actions">
+      <a class="text-button book-back" href="/">Вернуться в каталог</a>
+      ${groupButton}
+    </div>
     <div class="book-summary">
       <div class="book-detail-cover book-cover cover-${coverVariant}" aria-hidden="true"><span>${escapeHtml(book.title)}</span></div>
       <div class="book-detail-info">
@@ -105,7 +108,6 @@ function cardMarkup(
         ${tagsMarkup(book.tags)}
         ${updatedNotice}
         ${editLink}
-        ${groupButton}
         ${groupFeedback}
       </div>
     </div>
