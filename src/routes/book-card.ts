@@ -68,6 +68,8 @@ function cardMarkup(
   contents: readonly TocRow[],
   role: Role,
   updated: boolean,
+  groupCreated: boolean,
+  groupUpdated: boolean,
 ): string {
   const numericId = Number.parseInt(book.id, 10);
   const coverVariant = Number.isSafeInteger(numericId)
@@ -81,8 +83,20 @@ function cardMarkup(
   const updatedNotice = updated
     ? `<p class="form-success" role="status">Изменения сохранены.</p>`
     : "";
+  const groupButton =
+    role === "reader"
+      ? `<button class="group-picker-trigger" type="button" data-group-picker-book="${escapeHtml(book.id)}" aria-haspopup="dialog" aria-controls="group-picker-dialog" aria-label="В группы · ${escapeHtml(book.title)}">В группы</button>`
+      : "";
+  const groupFeedback = groupCreated
+    ? `<p class="form-success" role="status">Книга добавлена в вашу первую группу.</p>`
+    : groupUpdated
+      ? `<p class="form-success" role="status">Список групп обновлён.</p>`
+      : "";
   return `<article class="book-detail">
-    <a class="text-button book-back" href="/">Вернуться в каталог</a>
+    <div class="book-card-actions">
+      <a class="text-button book-back" href="/">Вернуться в каталог</a>
+      ${groupButton}
+    </div>
     <div class="book-summary">
       <div class="book-detail-cover book-cover cover-${coverVariant}" aria-hidden="true"><span>${escapeHtml(book.title)}</span></div>
       <div class="book-detail-info">
@@ -94,6 +108,7 @@ function cardMarkup(
         ${tagsMarkup(book.tags)}
         ${updatedNotice}
         ${editLink}
+        ${groupFeedback}
       </div>
     </div>
     ${contentsMarkup(contents)}
@@ -110,7 +125,7 @@ export function registerBookCardRoutes(
 ): void {
   app.get<{
     Params: { bookId: string };
-    Querystring: { updated?: string };
+    Querystring: { updated?: string; groupCreated?: string; groupUpdated?: string };
   }>("/books/:bookId", async (request, reply) => {
     const access = await requireUser(request, options);
     if (isHttpError(access)) {
@@ -141,16 +156,19 @@ export function registerBookCardRoutes(
       [bookId],
     );
     const template = await readFile(templatePath, "utf8");
+    const card = cardMarkup(
+      book,
+      contents.rows,
+      access.user.role,
+      request.query.updated === "1" && access.user.role === "librarian",
+      request.query.groupCreated === "1" && access.user.role === "reader",
+      request.query.groupUpdated === "1" && access.user.role === "reader",
+    );
     reply.type("text/html; charset=utf-8");
     return renderApplicationPage(
       template.replace(
         "{{card}}",
-        cardMarkup(
-          book,
-          contents.rows,
-          access.user.role,
-          request.query.updated === "1" && access.user.role === "librarian",
-        ),
+        `${card}${access.user.role === "reader" ? '<dialog class="group-picker-dialog" id="group-picker-dialog" aria-label="Добавить книгу в группу"><div data-group-picker-content role="status">Загрузка списка групп…</div></dialog>' : ""}`,
       ),
       {},
       access.user.role,

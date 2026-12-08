@@ -31,6 +31,10 @@ Digital Library server scaffold.
   metadata and content are stored in session-bound upload-draft tables for one
   hour; the explicit review save writes the book and its content atomically,
   while cancellation or expiry removes the draft.
+- Readers own personal groups with a name and optional description. The first
+  group created from a book card and its initial book membership are committed
+  together; later card submissions do not add books to an existing group.
+  Deleting a group removes its membership rows but not catalog books.
 - The standalone `frontend/index.html` remains a local-only demonstration
   shell; product UI routes use server-rendered templates and existing backend
   behavior.

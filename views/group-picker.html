@@ -1,0 +1,14 @@
+<section class="group-picker-content" aria-labelledby="group-picker-title">
+  <input type="hidden" name="_csrf" value="{{csrfToken}}">
+  <header class="group-picker-header">
+    <div>
+      <p class="eyebrow">Личные группы · {{groupCount}}</p>
+      <h2 id="group-picker-title" tabindex="-1">Куда добавить книгу?</h2>
+      <p class="group-picker-book-title">{{bookTitle}}</p>
+    </div>
+    <button class="group-picker-close" type="button" data-group-picker-close aria-label="Закрыть окно">×</button>
+  </header>
+  <p class="group-picker-feedback" data-group-picker-feedback role="status" aria-live="polite"></p>
+  {{groups}}
+  {{createFirst}}
+</section>
