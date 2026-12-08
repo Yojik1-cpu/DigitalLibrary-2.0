@@ -16,6 +16,24 @@
       .reader-content img { max-width: 100%; height: auto; }
       .reader-actions { display: flex; gap: .75rem; flex-wrap: wrap; margin-top: 2rem; }
       .reader-main button { padding: .5rem .75rem; font: inherit; }
+      .reader-bookmark-slot:empty { display: none; }
+      .reader-header .topbar { gap: .5rem clamp(.5rem, 2vw, 1.5rem); }
+      .reader-bookmark-slot button { padding: .4rem .65rem; font: inherit; cursor: pointer; }
+      .reader-bookmark-dialog {
+        box-sizing: border-box; width: min(28rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem);
+        border: 1px solid #d6d3d1; border-radius: .6rem; padding: 1rem; color: #292524; background: #fafaf9;
+      }
+      .reader-bookmark-dialog::backdrop { background: rgb(0 0 0 / 35%); }
+      .reader-bookmark-heading, .reader-bookmark-dialog li { display: flex; justify-content: space-between; gap: .75rem; align-items: center; }
+      .reader-bookmark-heading h2 { margin: 0; }
+      .reader-bookmark-dialog form, .reader-bookmark-dialog form > label { display: grid; gap: .4rem; }
+      .reader-bookmark-dialog form { margin-top: 1rem; gap: .75rem; }
+      .reader-bookmark-dialog input, .reader-bookmark-dialog textarea { font: inherit; min-width: 0; }
+      .reader-bookmark-dialog textarea { min-height: 4rem; resize: vertical; }
+      .reader-bookmark-dialog fieldset { margin: 0; min-width: 0; }
+      .reader-bookmark-dialog fieldset label { display: block; overflow-wrap: anywhere; }
+      .reader-bookmark-dialog ul { padding: 0; }
+      .reader-bookmark-dialog li { margin-block: .4rem; overflow-wrap: anywhere; }
     </style>
   </head>
   <body class="reader-page">
@@ -23,6 +41,7 @@
       <div class="topbar">
         <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span>Digital Library</span></a>
         <nav class="site-navigation" aria-label="Главная навигация">{{navigation}}</nav>
+        <div id="reader-bookmark-actions" class="reader-bookmark-slot"></div>
         {{account}}
       </div>
     </header>
