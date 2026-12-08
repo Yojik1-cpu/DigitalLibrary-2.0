@@ -5,6 +5,7 @@ import { createSessionToken } from "../src/auth.js";
 import { buildApp } from "../src/app.js";
 import { csrfTokenForSession } from "../src/http/forms.js";
 import { migrate } from "../db/migrate.js";
+import { insertLocalBookmark } from "./fixtures/bookmarks.js";
 import { createTestDatabase } from "./database.js";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -43,14 +44,7 @@ test(
       const book = await database.pool.query<{ id: string }>(
         "INSERT INTO books (title) VALUES ('Membership test book') RETURNING id",
       );
-      await database.pool.query(`CREATE TABLE bookmarks (
-        id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-        book_id BIGINT NOT NULL REFERENCES books (id) ON DELETE CASCADE
-      )`);
-      const bookmark = await database.pool.query<{ id: string }>(
-        "INSERT INTO bookmarks (book_id) VALUES ($1) RETURNING id",
-        [book.rows[0].id],
-      );
+      const bookmark = await insertLocalBookmark(database.pool, owner.id, book.rows[0].id);
       const group = await database.pool.query<{ id: string }>(
         `INSERT INTO groups (owner_id, name)
          VALUES ($1, 'Existing group')
@@ -187,7 +181,7 @@ test(
         (
           await database.pool.query("SELECT id, book_id FROM bookmarks")
         ).rows,
-        [{ id: bookmark.rows[0].id, book_id: book.rows[0].id }],
+        [{ id: bookmark.id, book_id: book.rows[0].id }],
       );
 
       const foreignRemove = await app.inject({
