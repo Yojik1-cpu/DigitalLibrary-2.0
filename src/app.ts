@@ -14,6 +14,7 @@ import { registerCatalogRoutes } from "./routes/catalog.js";
 import { registerFrontendAssetRoutes } from "./routes/frontend-assets.js";
 import { registerLibrarianRequestsRoutes } from "./routes/requests-librarian.js";
 import { registerReaderRequestsRoutes } from "./routes/requests-reader.js";
+import { registerReadingStateRoutes } from "./routes/reading-state.js";
 import { registerSectionPlaceholderRoutes } from "./routes/section-placeholders.js";
 import { uploadLimits, type UploadLimits } from "./import/limits.js";
 
@@ -70,6 +71,7 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
   });
   registerLibrarianRequestsRoutes(app, { database, sessionSecret });
   registerReaderRequestsRoutes(app, { database, sessionSecret });
+  registerReadingStateRoutes(app, { database, sessionSecret });
   registerSectionPlaceholderRoutes(app, { database, sessionSecret });
   app.get("/health", async () => ({
     status: "ok",

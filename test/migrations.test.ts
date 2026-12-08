@@ -35,6 +35,7 @@ test(
         { id: "001_users" },
         { id: "002_books" },
         { id: "003_requests" },
+        { id: "004_reading" },
         { id: "004_request_fulfillment" },
         { id: "005_book_upload_drafts" },
       ]);
