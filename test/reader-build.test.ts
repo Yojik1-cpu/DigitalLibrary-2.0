@@ -33,6 +33,11 @@ test("direct reader link serves the entry from the real Vite build", async (t) =
   assert.match(shell.headers["content-type"] ?? "", /^text\/html/);
   assert.match(shell.body, /data-book-id="7"/);
   assert.match(shell.body, /data-book-title="Книга &lt;A&gt; &amp; &quot;Б&quot;"/);
+  assert.match(shell.body, /class="site-header reader-header"/);
+  assert.match(shell.body, /href="\/my-bookmarks">Мои закладки/);
+  assert.match(shell.body, /action="\/logout" data-logout-form/);
+  assert.match(shell.body, /href="\/assets\/library\.css"/);
+  assert.match(shell.body, /src="\/assets\/library\.js"/);
 
   const build = path.resolve("dist/reader");
   const manifest = JSON.parse(await readFile(path.join(build, ".vite/manifest.json"), "utf8"));

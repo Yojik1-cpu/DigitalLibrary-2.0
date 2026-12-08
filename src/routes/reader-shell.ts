@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { isHttpError, requireUser } from "../http/access.js";
-import { renderTemplate } from "../views.js";
+import { renderApplicationPage } from "../page.js";
 import type { AuthRouteOptions } from "./auth.js";
 
 type ManifestChunk = { file: string; css?: string[]; assets?: string[] };
@@ -40,8 +40,12 @@ export function registerReaderShellRoutes(
     try {
       // Vite's generated HTML contains the entry, stylesheet and preload URLs for this build.
       const shell = await readFile(path.join(buildDirectory, "index.html"), "utf8");
+      const page = shell.replace(
+        "<!--SITE_ASSETS-->",
+        '<link rel="stylesheet" href="/assets/library.css"><script defer src="/assets/library.js"></script>',
+      );
       return reply.type("text/html; charset=utf-8").header("Cache-Control", "no-store")
-        .send(renderTemplate(shell, { bookId: rows[0].id, bookTitle: rows[0].title }));
+        .send(renderApplicationPage(page, { bookId: rows[0].id, bookTitle: rows[0].title }, access.user.role));
     } catch (error) {
       if (!missingFile(error)) throw error;
       return reply.code(503).send({ error: "Reader build missing. Run npm --prefix web/reader run build." });

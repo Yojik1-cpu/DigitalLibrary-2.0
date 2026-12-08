@@ -4,7 +4,7 @@ function normalize(text: string) {
 
 export function scrollToTextOffset(content: HTMLElement, plainText: string, offset: number): void {
   if (offset === 0) {
-    content.scrollIntoView();
+    window.scrollTo(0, 0);
     return;
   }
   const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
@@ -35,7 +35,8 @@ export function scrollToTextOffset(content: HTMLElement, plainText: string, offs
     const range = document.createRange();
     range.setStart(node, Math.min(left, node.length));
     range.collapse(true);
-    window.scrollBy(0, range.getBoundingClientRect().top - 24);
+    const headerHeight = document.querySelector(".reader-header")?.getBoundingClientRect().height ?? 0;
+    window.scrollBy(0, range.getBoundingClientRect().top - headerHeight - 24);
     return;
   }
   content.scrollIntoView({ block: "end" });

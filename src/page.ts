@@ -13,7 +13,7 @@ export function renderApplicationPage(
   template: string,
   values: Readonly<Record<string, string | undefined>>,
   role: Role,
-  activeRoute: PageRoute,
+  activeRoute?: PageRoute,
 ): string {
   const destinations =
     role === "reader"
