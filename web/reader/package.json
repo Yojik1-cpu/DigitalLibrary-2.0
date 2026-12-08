@@ -1,0 +1,25 @@
+{
+  "name": "digital-library-reader",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "description": "Reader assets for Fastify. Run dev alongside the backend for watch builds, or build once before starting the server.",
+  "scripts": {
+    "dev": "vite build --watch --mode development",
+    "build": "tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "digital-library": "file:../..",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "typescript": "~5.9.3",
+    "vite": "^6.4.0"
+  }
+}
