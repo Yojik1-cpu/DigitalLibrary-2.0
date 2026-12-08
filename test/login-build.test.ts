@@ -38,6 +38,7 @@ test("production build includes server templates and frontend assets", async () 
   await assert.doesNotReject(access("dist/views/book-management.html"));
   await assert.doesNotReject(access("dist/views/book-reader-placeholder.html"));
   await assert.doesNotReject(access("dist/views/book-upload-review.html"));
+  await assert.doesNotReject(access("dist/views/group-picker.html"));
   await assert.doesNotReject(access("dist/frontend/library.css"));
   await assert.doesNotReject(access("dist/frontend/library.js"));
 });

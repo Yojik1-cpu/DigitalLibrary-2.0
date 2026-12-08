@@ -54,6 +54,7 @@ test(
       assert.equal(empty.statusCode, 200);
       assert.match(empty.body, /В каталоге пока нет книг/);
       assert.equal(bookIds(empty.body).length, 0);
+      assert.doesNotMatch(empty.body, /data-group-picker-book=/);
 
       const inserted = await database.pool.query<{ id: string }>(
         `INSERT INTO books (title, author, year, open_count)
@@ -114,6 +115,11 @@ test(
         ),
       ];
       assert.equal(coverLinks.length, 4);
+      assert.equal(
+        [...alphabetical.body.matchAll(/data-group-picker-book=/g)].length,
+        4,
+      );
+      assert.match(alphabetical.body, /aria-haspopup="dialog"/);
       assert.ok(
         coverLinks.every(([link]) => {
           const contents = link.slice(link.indexOf(">") + 1, link.lastIndexOf("</a>"));
@@ -146,6 +152,7 @@ test(
       });
       assert.equal(librarianCatalog.statusCode, 200);
       assert.deepEqual(bookIds(librarianCatalog.body), byTitle);
+      assert.doesNotMatch(librarianCatalog.body, /data-group-picker-book=/);
 
       const after = await database.pool.query(
         "SELECT id, open_count FROM books ORDER BY id",

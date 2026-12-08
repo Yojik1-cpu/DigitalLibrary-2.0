@@ -206,6 +206,7 @@ test(
       assert.doesNotMatch(detail.body, /<script>alert/);
       assert.match(detail.body, /A book that must survive/);
       assert.match(detail.body, /data-confirm="Удалить группу\?/);
+      assert.match(detail.body, /Убрать из группы/);
 
       const foreignDetail = await app.inject({
         method: "GET",
@@ -383,8 +384,16 @@ test(
         headers: { cookie },
       });
       assert.equal(card.statusCode, 200);
-      assert.match(card.body, /action="\/my-groups\/from-book"/);
-      assert.match(card.body, /Создать группу с этой книгой/);
+      assert.match(card.body, /data-group-picker-book/);
+      assert.doesNotMatch(card.body, /class="first-group-panel"/);
+      const emptyPicker = await app.inject({
+        method: "GET",
+        url: `/my-groups/picker/${books.rows[0].id}`,
+        headers: { cookie },
+      });
+      assert.equal(emptyPicker.statusCode, 200);
+      assert.match(emptyPicker.body, /aria-labelledby="group-picker-title"/);
+      assert.match(emptyPicker.body, /Создать группу с этой книгой/);
       const librarianCard = await app.inject({
         method: "GET",
         url: `/books/${books.rows[0].id}`,
@@ -478,7 +487,7 @@ test(
 
       const repeat = await createFromBook(books.rows[1].id, "Duplicate retry");
       assert.equal(repeat.statusCode, 303);
-      assert.equal(repeat.headers.location, "/my-groups");
+      assert.equal(repeat.headers.location, `/books/${books.rows[1].id}?groupUpdated=1`);
       assert.equal(
         (
           await database.pool.query(
@@ -528,7 +537,16 @@ test(
         headers: { cookie },
       });
       assert.equal(cardAfterFirstGroup.statusCode, 200);
-      assert.doesNotMatch(cardAfterFirstGroup.body, /my-groups\/from-book/);
+      assert.match(cardAfterFirstGroup.body, /data-group-picker-book/);
+      assert.doesNotMatch(cardAfterFirstGroup.body, /class="first-group-panel"/);
+      const existingPicker = await app.inject({
+        method: "GET",
+        url: `/my-groups/picker/${books.rows[0].id}`,
+        headers: { cookie },
+      });
+      assert.equal(existingPicker.statusCode, 200);
+      assert.doesNotMatch(existingPicker.body, /Создать группу с этой книгой/);
+      assert.match(existingPicker.body, /data-group-membership-action/);
     } finally {
       await app.close();
       await database.close();

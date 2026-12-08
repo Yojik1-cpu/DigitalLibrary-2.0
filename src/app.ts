@@ -13,6 +13,7 @@ import {
 import { registerCatalogRoutes } from "./routes/catalog.js";
 import { registerFrontendAssetRoutes } from "./routes/frontend-assets.js";
 import { registerGroupsRoutes } from "./routes/groups.js";
+import { registerGroupBooksRoutes } from "./routes/group-books.js";
 import { registerLibrarianRequestsRoutes } from "./routes/requests-librarian.js";
 import { registerReaderRequestsRoutes } from "./routes/requests-reader.js";
 import { registerSectionPlaceholderRoutes } from "./routes/section-placeholders.js";
@@ -65,6 +66,7 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
   registerBookMetadataEditRoutes(app, { database, sessionSecret });
   registerBookDeleteRoutes(app, { database, sessionSecret });
   registerGroupsRoutes(app, { database, sessionSecret });
+  registerGroupBooksRoutes(app, { database, sessionSecret });
   registerBookUploadRoutes(app, {
     database,
     sessionSecret,

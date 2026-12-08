@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { Queryable, Role } from "../auth.js";
 import { isHttpError, requireUser } from "../http/access.js";
-import { csrfTokenForSession } from "../http/forms.js";
 import { renderApplicationPage } from "../page.js";
 import { escapeHtml } from "../views.js";
 
@@ -69,8 +68,8 @@ function cardMarkup(
   contents: readonly TocRow[],
   role: Role,
   updated: boolean,
-  csrfToken: string,
-  showFirstGroupForm: boolean,
+  groupCreated: boolean,
+  groupUpdated: boolean,
 ): string {
   const numericId = Number.parseInt(book.id, 10);
   const coverVariant = Number.isSafeInteger(numericId)
@@ -84,21 +83,14 @@ function cardMarkup(
   const updatedNotice = updated
     ? `<p class="form-success" role="status">Изменения сохранены.</p>`
     : "";
-  const firstGroupForm =
-    role === "reader" && showFirstGroupForm
-      ? `<section class="first-group-panel">
-          <h2>Создать первую группу</h2>
-          <p>Эта книга сразу появится в новой группе.</p>
-          <form class="group-form" method="post" action="/my-groups/from-book">
-            <input type="hidden" name="_csrf" value="${escapeHtml(csrfToken)}">
-            <input type="hidden" name="book_id" value="${escapeHtml(book.id)}">
-            <label for="first-group-name">Название группы</label>
-            <input id="first-group-name" name="name" type="text" maxlength="100" required>
-            <label for="first-group-description">Описание <span class="form-help">(необязательно)</span></label>
-            <textarea id="first-group-description" name="description" rows="3" maxlength="1000"></textarea>
-            <button class="primary-button" type="submit">Создать группу с этой книгой</button>
-          </form>
-        </section>`
+  const groupButton =
+    role === "reader"
+      ? `<button class="group-picker-trigger" type="button" data-group-picker-book="${escapeHtml(book.id)}" aria-haspopup="dialog" aria-controls="group-picker-dialog" aria-label="Группы для книги «${escapeHtml(book.title)}»">В группы</button>`
+      : "";
+  const groupFeedback = groupCreated
+    ? `<p class="form-success" role="status">Книга добавлена в вашу первую группу.</p>`
+    : groupUpdated
+      ? `<p class="form-success" role="status">Список групп обновлён.</p>`
       : "";
   return `<article class="book-detail">
     <a class="text-button book-back" href="/">Вернуться в каталог</a>
@@ -113,7 +105,8 @@ function cardMarkup(
         ${tagsMarkup(book.tags)}
         ${updatedNotice}
         ${editLink}
-        ${firstGroupForm}
+        ${groupButton}
+        ${groupFeedback}
       </div>
     </div>
     ${contentsMarkup(contents)}
@@ -130,7 +123,7 @@ export function registerBookCardRoutes(
 ): void {
   app.get<{
     Params: { bookId: string };
-    Querystring: { updated?: string };
+    Querystring: { updated?: string; groupCreated?: string; groupUpdated?: string };
   }>("/books/:bookId", async (request, reply) => {
     const access = await requireUser(request, options);
     if (isHttpError(access)) {
@@ -160,27 +153,20 @@ export function registerBookCardRoutes(
        ORDER BY ordinal ASC`,
       [bookId],
     );
-    const showFirstGroupForm =
-      access.user.role === "reader" &&
-      (
-        await options.database.query<{ id: string }>(
-          "SELECT id FROM groups WHERE owner_id = $1 ORDER BY id LIMIT 1",
-          [access.user.id],
-        )
-      ).rowCount === 0;
     const template = await readFile(templatePath, "utf8");
+    const card = cardMarkup(
+      book,
+      contents.rows,
+      access.user.role,
+      request.query.updated === "1" && access.user.role === "librarian",
+      request.query.groupCreated === "1" && access.user.role === "reader",
+      request.query.groupUpdated === "1" && access.user.role === "reader",
+    );
     reply.type("text/html; charset=utf-8");
     return renderApplicationPage(
       template.replace(
         "{{card}}",
-        cardMarkup(
-          book,
-          contents.rows,
-          access.user.role,
-          request.query.updated === "1" && access.user.role === "librarian",
-          csrfTokenForSession(access.sessionToken, options.sessionSecret),
-          showFirstGroupForm,
-        ),
+        `${card}${access.user.role === "reader" ? '<dialog class="group-picker-dialog" id="group-picker-dialog" aria-label="Добавить книгу в группу"><div data-group-picker-content role="status">Загрузка списка групп…</div></dialog>' : ""}`,
       ),
       {},
       access.user.role,

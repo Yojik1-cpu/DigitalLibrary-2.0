@@ -140,8 +140,13 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.match(css.body, /@media \(min-width: 885px\)/);
     assert.match(css.body, /\.book-cover:focus-visible/);
     assert.match(css.body, /\.login-intro \{[^}]*align-items: center/);
-    assert.doesNotMatch(css.body, /@media\s*\(\s*max-width:/);
+    assert.match(css.body, /@media \(max-width: 884px\)/);
+    assert.match(css.body, /group-picker-dialog::backdrop/);
     assert.match(js.body, /data-login-form/);
+    assert.match(js.body, /showModal\(\)/);
+    assert.match(js.body, /data-group-membership-action/);
+    assert.match(js.body, /data-group-picker-close/);
+    assert.match(js.body, /groupPickerInvoker\.focus\(\)/);
 
     const readerCookie = cookieFor();
     const readerCatalog = await readerApp.inject({
@@ -152,6 +157,8 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.equal(readerCatalog.statusCode, 200);
     assert.match(readerCatalog.body, /href="\/my-requests"/);
     assert.match(readerCatalog.body, /href="\/my-groups">Мои группы/);
+    assert.match(readerCatalog.body, /data-group-picker-book="7"/);
+    assert.match(readerCatalog.body, /id="group-picker-dialog"/);
     assert.doesNotMatch(readerCatalog.body, /data-confirm=/);
     assert.match(readerCatalog.body, /A &lt;safe&gt; book/);
     assert.match(
@@ -173,7 +180,10 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.match(bookCard.body, /href="\/my-requests"/);
     assert.match(bookCard.body, /aria-current="page">Каталог/);
     assert.match(bookCard.body, /Вернуться в каталог/);
-    assert.match(bookCard.body, /action="\/my-groups\/from-book"/);
+    assert.match(bookCard.body, /data-group-picker-book="7"/);
+    assert.match(bookCard.body, /aria-haspopup="dialog"/);
+    assert.match(bookCard.body, /id="group-picker-dialog"/);
+    assert.doesNotMatch(bookCard.body, /class="first-group-panel"/);
     assert.match(bookCard.body, /Opening chapter/);
     assert.doesNotMatch(bookCard.body, /edit-book-link|Редактировать/);
     assert.doesNotMatch(bookCard.body, /book-reader-link/);

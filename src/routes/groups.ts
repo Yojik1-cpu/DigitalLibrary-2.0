@@ -193,14 +193,18 @@ function groupListMarkup(groups: readonly GroupListRow[]): string {
     .join("")}</ul>`;
 }
 
-function bookListMarkup(books: readonly GroupBookRow[]): string {
+function bookListMarkup(
+  books: readonly GroupBookRow[],
+  groupId: string,
+  csrfToken: string,
+): string {
   if (books.length === 0) {
-    return `<div class="empty-state"><span class="empty-icon" aria-hidden="true">□</span><strong>В группе пока нет книг</strong><p>Добавить можно только первую книгу при создании первой группы с её карточки.</p><a class="text-button" href="/">Перейти в каталог</a></div>`;
+    return `<div class="empty-state"><span class="empty-icon" aria-hidden="true">□</span><strong>В группе пока нет книг</strong><p>Добавьте книгу из каталога или с её карточки.</p><a class="text-button" href="/">Перейти в каталог</a></div>`;
   }
   return `<ul class="group-book-list">${books
     .map((book) => {
       const variant = Number.parseInt(book.id, 10) % 6;
-      return `<li><a class="book-cover cover-${variant}" href="/books/${escapeHtml(book.id)}"><span>${escapeHtml(book.title)}</span></a><div><a class="book-title" href="/books/${escapeHtml(book.id)}">${escapeHtml(book.title)}</a>${book.author ? `<p class="book-meta">${escapeHtml(book.author)}</p>` : ""}</div></li>`;
+      return `<li><a class="book-cover cover-${variant}" href="/books/${escapeHtml(book.id)}"><span>${escapeHtml(book.title)}</span></a><div><a class="book-title" href="/books/${escapeHtml(book.id)}">${escapeHtml(book.title)}</a>${book.author ? `<p class="book-meta">${escapeHtml(book.author)}</p>` : ""}<form method="post" action="/my-groups/${escapeHtml(groupId)}/books/${escapeHtml(book.id)}/remove"><input type="hidden" name="_csrf" value="${escapeHtml(csrfToken)}"><button class="group-book-remove" type="submit">Убрать из группы</button></form></div></li>`;
     })
     .join("")}</ul>`;
 }
@@ -274,7 +278,7 @@ async function renderGroupDetail(
         <button class="delete-book" type="submit">Удалить группу</button>
       </form>
     </div>
-    <section class="group-book-section" aria-label="Книги в группе">${bookListMarkup(books)}</section>`;
+    <section class="group-book-section" aria-label="Книги в группе">${bookListMarkup(books, group.id, csrfToken)}</section>`;
   return page(content, role);
 }
 
@@ -463,7 +467,7 @@ export function registerGroupsRoutes(
       );
     }
     return reply.code(303).redirect(
-      created.created ? `/my-groups/${created.id}` : "/my-groups",
+      `/books/${bookId}?${created.created ? "groupCreated" : "groupUpdated"}=1`,
     );
   });
 
