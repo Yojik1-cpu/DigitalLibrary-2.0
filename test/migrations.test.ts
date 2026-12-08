@@ -37,6 +37,7 @@ test(
         { id: "003_requests" },
         { id: "004_request_fulfillment" },
         { id: "005_book_upload_drafts" },
+        { id: "006_groups" },
       ]);
       assert.deepEqual(secondMigrations.rows, firstMigrations.rows);
       assert.deepEqual(
@@ -63,6 +64,48 @@ test(
           "book_upload_draft_sections",
           "book_upload_draft_toc",
           "book_upload_drafts",
+        ],
+      );
+      const groupTables = await database.pool.query<{ table_name: string }>(
+        `SELECT table_name FROM information_schema.tables
+         WHERE table_schema = 'public'
+           AND table_name IN ('groups', 'group_books')
+         ORDER BY table_name`,
+      );
+      assert.deepEqual(
+        groupTables.rows.map(({ table_name }) => table_name),
+        ["group_books", "groups"],
+      );
+      const groupBookPrimaryKey = await database.pool.query<{
+        constraint_type: string;
+      }>(
+        `SELECT constraint_type
+         FROM information_schema.table_constraints
+         WHERE table_schema = 'public'
+           AND table_name = 'group_books'
+           AND constraint_type = 'PRIMARY KEY'`,
+      );
+      assert.equal(groupBookPrimaryKey.rowCount, 1);
+      const groupForeignKeys = await database.pool.query<{
+        constraint_name: string;
+        delete_action: string;
+      }>(
+        `SELECT constraint_row.conname AS constraint_name,
+                constraint_row.confdeltype AS delete_action
+         FROM pg_constraint AS constraint_row
+         WHERE constraint_row.contype = 'f'
+           AND constraint_row.conrelid IN ('groups'::regclass, 'group_books'::regclass)
+         ORDER BY constraint_row.conname`,
+      );
+      assert.deepEqual(
+        groupForeignKeys.rows.map((constraint) => [
+          constraint.constraint_name,
+          constraint.delete_action,
+        ]),
+        [
+          ["group_books_book_id_fkey", "c"],
+          ["group_books_group_id_fkey", "c"],
+          ["groups_owner_id_fkey", "c"],
         ],
       );
     } finally {

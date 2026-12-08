@@ -60,7 +60,8 @@ To view the frontend demonstration shell separately, run `npx.cmd serve frontend
 and open the URL it prints, or open `frontend/index.html` directly.
 
 The app currently supports sign-in/session/logout, catalog browsing and
-sorting, book details and table of contents, librarian-only book deletion,
+sorting, book details and table of contents, reader-owned personal groups
+(including creating the first group with a book from its card), librarian-only book deletion,
 reader request submission/history, and librarian request moderation. Requests
 move from pending into work or rejection; librarians can fulfill an in-progress
 request by entering the ID of an existing catalog book. Librarians can edit
@@ -95,7 +96,8 @@ Run checks with `npm.cmd run typecheck` and `npm.cmd test`.
 ## Frontend
 
 The desktop product pages are server-rendered at `/login`, `/`, `/books/:bookId`,
-`/books/:bookId/edit`, `/books/:bookId/read`, `/my-requests`, `/my-library`,
+`/books/:bookId/edit`, `/books/:bookId/read`, `/my-groups`,
+`/my-groups/:groupId`, `/my-requests`, `/my-library`,
 `/requests`, `/manage-books`, `/manage-books/upload`, and
 `/manage-books/review/:draftId`. Librarians can edit book metadata and review
 EPUB metadata before explicitly saving an upload from the integrated

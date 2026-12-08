@@ -151,6 +151,7 @@ test("server pages use integrated styles and role-aware application navigation",
     });
     assert.equal(readerCatalog.statusCode, 200);
     assert.match(readerCatalog.body, /href="\/my-requests"/);
+    assert.match(readerCatalog.body, /href="\/my-groups">Мои группы/);
     assert.doesNotMatch(readerCatalog.body, /data-confirm=/);
     assert.match(readerCatalog.body, /A &lt;safe&gt; book/);
     assert.match(
@@ -172,6 +173,7 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.match(bookCard.body, /href="\/my-requests"/);
     assert.match(bookCard.body, /aria-current="page">Каталог/);
     assert.match(bookCard.body, /Вернуться в каталог/);
+    assert.match(bookCard.body, /action="\/my-groups\/from-book"/);
     assert.match(bookCard.body, /Opening chapter/);
     assert.doesNotMatch(bookCard.body, /edit-book-link|Редактировать/);
     assert.doesNotMatch(bookCard.body, /book-reader-link/);

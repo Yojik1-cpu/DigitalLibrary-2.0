@@ -3,6 +3,7 @@ import type { Role } from "./auth.js";
 
 export type PageRoute =
   | "catalog"
+  | "my-groups"
   | "my-requests"
   | "requests"
   | "my-library"
@@ -17,6 +18,7 @@ export function renderApplicationPage(
   const destinations =
     role === "reader"
       ? [
+          { href: "/my-groups", label: "Мои группы", route: "my-groups" },
           { href: "/my-requests", label: "Мои заявки", route: "my-requests" },
           { href: "/my-library", label: "Моя полка", route: "my-library" },
         ]

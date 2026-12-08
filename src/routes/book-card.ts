@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { Queryable, Role } from "../auth.js";
 import { isHttpError, requireUser } from "../http/access.js";
+import { csrfTokenForSession } from "../http/forms.js";
 import { renderApplicationPage } from "../page.js";
 import { escapeHtml } from "../views.js";
 
@@ -68,6 +69,8 @@ function cardMarkup(
   contents: readonly TocRow[],
   role: Role,
   updated: boolean,
+  csrfToken: string,
+  showFirstGroupForm: boolean,
 ): string {
   const numericId = Number.parseInt(book.id, 10);
   const coverVariant = Number.isSafeInteger(numericId)
@@ -81,6 +84,22 @@ function cardMarkup(
   const updatedNotice = updated
     ? `<p class="form-success" role="status">Изменения сохранены.</p>`
     : "";
+  const firstGroupForm =
+    role === "reader" && showFirstGroupForm
+      ? `<section class="first-group-panel">
+          <h2>Создать первую группу</h2>
+          <p>Эта книга сразу появится в новой группе.</p>
+          <form class="group-form" method="post" action="/my-groups/from-book">
+            <input type="hidden" name="_csrf" value="${escapeHtml(csrfToken)}">
+            <input type="hidden" name="book_id" value="${escapeHtml(book.id)}">
+            <label for="first-group-name">Название группы</label>
+            <input id="first-group-name" name="name" type="text" maxlength="100" required>
+            <label for="first-group-description">Описание <span class="form-help">(необязательно)</span></label>
+            <textarea id="first-group-description" name="description" rows="3" maxlength="1000"></textarea>
+            <button class="primary-button" type="submit">Создать группу с этой книгой</button>
+          </form>
+        </section>`
+      : "";
   return `<article class="book-detail">
     <a class="text-button book-back" href="/">Вернуться в каталог</a>
     <div class="book-summary">
@@ -94,6 +113,7 @@ function cardMarkup(
         ${tagsMarkup(book.tags)}
         ${updatedNotice}
         ${editLink}
+        ${firstGroupForm}
       </div>
     </div>
     ${contentsMarkup(contents)}
@@ -140,6 +160,14 @@ export function registerBookCardRoutes(
        ORDER BY ordinal ASC`,
       [bookId],
     );
+    const showFirstGroupForm =
+      access.user.role === "reader" &&
+      (
+        await options.database.query<{ id: string }>(
+          "SELECT id FROM groups WHERE owner_id = $1 ORDER BY id LIMIT 1",
+          [access.user.id],
+        )
+      ).rowCount === 0;
     const template = await readFile(templatePath, "utf8");
     reply.type("text/html; charset=utf-8");
     return renderApplicationPage(
@@ -150,6 +178,8 @@ export function registerBookCardRoutes(
           contents.rows,
           access.user.role,
           request.query.updated === "1" && access.user.role === "librarian",
+          csrfTokenForSession(access.sessionToken, options.sessionSecret),
+          showFirstGroupForm,
         ),
       ),
       {},
