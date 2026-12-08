@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { ContentPosition, ReaderBook, ReaderSection } from "../../src/contracts/book.js";
+import { BookmarkControls } from "./BookmarkControls.js";
 import { scrollToTextOffset } from "./position.js";
 
 type ReadingState = { position: ContentPosition | null; csrfToken: string };
@@ -23,6 +24,7 @@ function ReaderShell({ bookId, title }: { bookId: string; title: string }) {
   const [target, setTarget] = useState<ContentPosition | null>(null);
   const [displayed, setDisplayed] = useState<Displayed | null>(null);
   const [reading, setReading] = useState<ReadingState | null>(null);
+  const [canBookmark, setCanBookmark] = useState(false);
   const [warning, setWarning] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -50,6 +52,7 @@ function ReaderShell({ bookId, title }: { bookId: string; title: string }) {
         }
       }
       if (signal.aborted) return;
+      setCanBookmark(book.role === "reader");
       setReading(state);
       const sectionId = entry.get("sectionId");
       const offset = Number(entry.get("offset") ?? 0);
@@ -154,6 +157,8 @@ function ReaderShell({ bookId, title }: { bookId: string; title: string }) {
       {displayed && <>
         <article className="reader-content" ref={body} aria-label={displayed.section.title ?? "Текст книги"}
           dangerouslySetInnerHTML={{ __html: displayed.section.safeHtml }} />
+        {canBookmark && !loading && <BookmarkControls key={displayed.section.id} api={api}
+          section={displayed.section} offset={displayed.offset} groupId={groupId} content={body} />}
         <nav className="reader-actions" aria-label="Соседние разделы">
           <button type="button" disabled={loading || !displayed.section.previousSectionId}
             onClick={() => navigate(displayed.section.previousSectionId)}>Предыдущий раздел</button>
