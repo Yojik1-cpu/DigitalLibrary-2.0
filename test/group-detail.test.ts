@@ -7,7 +7,7 @@ import { csrfTokenForSession } from "../src/http/forms.js";
 import { createTestDatabase } from "./database.js";
 import { insertLocalBookmark } from "./fixtures/bookmarks.js";
 
-test("groups collect current personal and scoped bookmarks without copying them", {
+test("groups show only their own bookmark placements", {
   skip: !process.env.TEST_DATABASE_URL && "TEST_DATABASE_URL is not set",
 }, async () => {
   const database = await createTestDatabase();
@@ -44,6 +44,15 @@ test("groups collect current personal and scoped bookmarks without copying them"
     await database.pool.query(
       "INSERT INTO bookmark_placements (bookmark_id, book_id, group_id) VALUES ($1, $2, $3)", [scoped.id, book.id, one.id],
     );
+    const { rows: [shared] } = await database.pool.query<{ id: string }>(
+      `INSERT INTO bookmarks (reader_id, book_id, section_id, start_offset, title)
+       SELECT $1, book_id, id, 0, 'Shared note' FROM sections WHERE book_id = $2 RETURNING id`,
+      [reader.id, book.id],
+    );
+    await database.pool.query(
+      "INSERT INTO bookmark_placements (bookmark_id, book_id, group_id) VALUES ($1, $2, NULL), ($1, $2, $3), ($1, $2, $4)",
+      [shared.id, book.id, one.id, two.id],
+    );
     const token = createSessionToken(reader.id, sessionSecret);
     const headers = { cookie: `dl_session=${token}` };
     const group = (id: string) => app.inject({ url: `/my-groups/${id}`, headers });
@@ -55,11 +64,13 @@ test("groups collect current personal and scoped bookmarks without copying them"
 
     const first = await group(one.id);
     const second = await group(two.id);
-    assert.match(first.body, /Personal note/);
-    assert.match(second.body, /Personal note/);
+    assert.doesNotMatch(first.body + second.body, /Personal note|Открыть в читалке/);
     assert.match(first.body, /Group note/);
     assert.ok(first.body.includes(`&amp;groupId=${one.id}`));
+    assert.ok(!first.body.includes(`&amp;groupId=${two.id}`));
     assert.doesNotMatch(second.body, /Group note/);
+    assert.match(first.body, /Shared note/);
+    assert.match(second.body, /Shared note/);
     assert.doesNotMatch(first.body + second.body, /Private note/);
 
     const foreignRequest = await app.inject({
@@ -68,12 +79,17 @@ test("groups collect current personal and scoped bookmarks without copying them"
     assert.equal(foreignRequest.statusCode, 403);
     assert.equal((await mutate(`/my-groups/${one.id}/bookmarks/${scoped.id}/remove-placement`)).statusCode, 303);
     assert.doesNotMatch((await group(one.id)).body, /Group note/);
+    assert.equal((await mutate(`/my-groups/${one.id}/bookmarks/${shared.id}/remove-placement`)).statusCode, 303);
+    assert.match((await group(one.id)).body, /Закладок пока нет/);
+    assert.match((await group(two.id)).body, /Shared note/);
     assert.equal((await mutate(`/my-groups/${two.id}/books/${book.id}/remove`)).statusCode, 303);
     assert.match((await group(two.id)).body, /Закладок пока нет/);
-    assert.match((await group(one.id)).body, /Personal note/);
+    const localList = await app.inject({ url: "/my-bookmarks/local", headers });
+    assert.match(localList.body, /Personal note/);
+    assert.match(localList.body, /Shared note/);
 
     assert.equal((await mutate(`/my-bookmarks/${local.id}/delete`)).statusCode, 303);
-    assert.doesNotMatch((await group(one.id)).body, /Personal note/);
+    assert.doesNotMatch((await app.inject({ url: "/my-bookmarks/local", headers })).body, /Personal note/);
   } finally {
     await app.close();
     await database.close();
