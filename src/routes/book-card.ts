@@ -96,6 +96,7 @@ function cardMarkup(
     <div class="book-card-actions">
       <a class="text-button book-back" href="/">Вернуться в каталог</a>
       ${groupButton}
+      ${role === "reader" ? `<a class="text-button" href="/books/${escapeHtml(book.id)}/bookmarks">Закладки книги</a>` : ""}
     </div>
     <div class="book-summary">
       <div class="book-detail-cover book-cover cover-${coverVariant}" aria-hidden="true"><span>${escapeHtml(book.title)}</span></div>
