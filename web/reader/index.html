@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{bookTitle}} · Digital Library</title>
+    <style>
+      :root { color: #292a2b; background: #fafaf9; font-family: system-ui, sans-serif; }
+      body { margin: 0; }
+      main { max-width: 46rem; margin: auto; padding: 2rem clamp(1.25rem, 5vw, 4rem); }
+      nav { border-bottom: 1px solid #dededb; padding-bottom: 1.25rem; }
+      a { color: inherit; text-underline-offset: .2em; }
+      h1 { font: 500 clamp(2rem, 5vw, 3.25rem)/1.15 Georgia, serif; overflow-wrap: anywhere; }
+    </style>
+  </head>
+  <body>
+    <div id="reader" data-book-id="{{bookId}}" data-book-title="{{bookTitle}}"></div>
+    <noscript>Для чтения книги включите JavaScript.</noscript>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>
