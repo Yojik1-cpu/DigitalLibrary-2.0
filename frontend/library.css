@@ -93,6 +93,9 @@ h1, h2, p { margin-top: 0; }
 .group-panel, .group-card, .group-book-section { padding: 22px 24px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
 .group-panel { margin-bottom: 24px; }
 .group-panel h2, .first-group-panel h2 { margin-bottom: 14px; font-size: 1rem; }
+.group-create > summary { display: inline-flex; align-items: center; cursor: pointer; }
+.group-create > summary::-webkit-details-marker { display: none; }
+.group-create > .group-panel { margin: 12px 0 0; width: min(100%, 520px); }
 .group-form { display: grid; gap: 10px; }
 .group-form label { margin-top: 3px; color: var(--ink); font-size: .8rem; font-weight: 600; }
 .group-form input, .group-form textarea { width: 100%; padding: 10px 11px; border: 1px solid #e3e3e5; border-radius: 5px; outline: none; background: #fff; color: var(--ink); font-size: .82rem; }
