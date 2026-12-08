@@ -143,11 +143,11 @@ function ReaderShell({ bookId, title }: { bookId: string; title: string }) {
   }
 
   return (
-    <main>
-      <nav aria-label="Навигация по книге">
+    <main className="reader-main">
+      <nav className="reader-back" aria-label="Навигация по книге">
         <a href={`/books/${bookId}`}>← К карточке книги</a>
       </nav>
-      <h1>{title}</h1>
+      <h1 className="reader-title">{title}</h1>
       {error && <div role="alert"><p>{error}</p><button type="button" onClick={retry}>Повторить</button></div>}
       {loading && <p role="status">Загружаем раздел…</p>}
       {(displayed?.warning || warning) && <p role="status">{displayed?.warning || warning}</p>}
