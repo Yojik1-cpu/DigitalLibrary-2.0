@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { ContentPosition, ReaderBook, ReaderSection } from "../../src/contracts/book.js";
 import { BookmarkControls } from "./BookmarkControls.js";
-import { scrollToTextOffset } from "./position.js";
+import { ReaderViewport } from "./ReaderViewport.js";
 
 type ReadingState = { position: ContentPosition | null; csrfToken: string };
 type Displayed = { section: ReaderSection; offset: number; warning?: string };
@@ -100,12 +100,6 @@ function ReaderShell({ bookId, title }: { bookId: string; title: string }) {
     return () => controller.abort();
   }, [api, query, target]);
 
-  useLayoutEffect(() => {
-    if (displayed && body.current) {
-      scrollToTextOffset(body.current, displayed.section.plainText, displayed.offset);
-    }
-  }, [displayed]);
-
   useEffect(() => {
     if (!displayed || !reading) return;
     const { section, offset } = displayed;
@@ -155,8 +149,8 @@ function ReaderShell({ bookId, title }: { bookId: string; title: string }) {
       {loading && <p role="status">Загружаем раздел…</p>}
       {(displayed?.warning || warning) && <p role="status">{displayed?.warning || warning}</p>}
       {displayed && <>
-        <article className="reader-content" ref={body} aria-label={displayed.section.title ?? "Текст книги"}
-          dangerouslySetInnerHTML={{ __html: displayed.section.safeHtml }} />
+        <ReaderViewport section={displayed.section} offset={displayed.offset} content={body}
+          onTurn={offset => setDisplayed({ ...displayed, offset })} />
         {canBookmark && !loading && <BookmarkControls key={displayed.section.id} api={api}
           section={displayed.section} offset={displayed.offset} groupId={groupId} content={body} />}
         <nav className="reader-actions" aria-label="Соседние разделы">
