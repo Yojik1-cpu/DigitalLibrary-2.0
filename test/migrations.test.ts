@@ -38,6 +38,7 @@ test(
         { id: "004_request_fulfillment" },
         { id: "005_book_upload_drafts" },
         { id: "006_groups" },
+        { id: "008_bookmarks" },
       ]);
       assert.deepEqual(secondMigrations.rows, firstMigrations.rows);
       assert.deepEqual(
