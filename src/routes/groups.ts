@@ -160,10 +160,10 @@ function groupForm(
   csrfToken: string,
   fields: GroupFields,
   error = "",
-  submitLabel = "Создать группу",
+  submitLabel = "Создать",
 ): string {
   return `<section class="group-panel">
-    <h2>${submitLabel === "Сохранить изменения" ? "Название и описание" : "Создать пустую группу"}</h2>
+    ${submitLabel === "Сохранить изменения" ? "<h2>Название и описание</h2>" : ""}
     ${error ? `<p class="form-error" role="alert">${escapeHtml(error)}</p>` : ""}
     <form class="group-form" method="post" action="${escapeHtml(action)}">
       <input type="hidden" name="_csrf" value="${escapeHtml(csrfToken)}">
@@ -244,7 +244,10 @@ async function renderGroupsPage(
   );
   const csrfToken = csrfTokenForSession(sessionToken, options.sessionSecret);
   const content = `${heading("Мои группы", "Личные подборки книг, которые видны только вам.")}
-    ${groupForm("/my-groups", csrfToken, fields, error)}
+    <details class="group-create"${error ? " open" : ""}>
+      <summary class="primary-button">Создать группу</summary>
+      ${groupForm("/my-groups", csrfToken, fields, error)}
+    </details>
     <section class="group-list-section" aria-label="Ваши группы">${groupListMarkup(groups.rows)}</section>`;
   return page(content, role);
 }

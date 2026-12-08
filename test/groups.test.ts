@@ -94,6 +94,7 @@ test(
       assert.match(list.body, /Мои группы/);
       assert.match(list.body, /У вас пока нет групп/);
       assert.match(list.body, /aria-current="page">Мои группы/);
+      assert.match(list.body, /<details class="group-create">\s*<summary[^>]*>Создать группу<\/summary>/);
       assert.match(list.body, /action="\/my-groups"/);
       assert.match(list.body, /name="_csrf"/);
 
@@ -121,6 +122,7 @@ test(
         payload: formPayload(readerCsrf, { name: " \t ", description: "" }),
       });
       assert.equal(invalidName.statusCode, 400);
+      assert.match(invalidName.body, /<details class="group-create" open>/);
       assert.match(invalidName.body, /Укажите название группы/);
 
       const invalidLength = await app.inject({
