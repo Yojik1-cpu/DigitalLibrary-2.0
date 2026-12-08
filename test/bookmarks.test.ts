@@ -67,6 +67,25 @@ test("bookmarks validate UTF-16 ranges, enforce ownership and follow their place
     assert.equal(named.endOffset, 3);
     assert.equal((await remove(named.id, other.id)).statusCode, 404);
 
+    const list = (bookId = book.id, cookie?: string) => app.inject({
+      url: `/api/books/${bookId}/bookmarks?sectionId=${section.id}`,
+      headers: cookie ? { cookie } : {},
+    });
+    const ownHeaders = headers(reader.id);
+    const ownList = await list(book.id, ownHeaders.cookie);
+    assert.equal(ownList.statusCode, 200);
+    assert.equal(ownList.headers["cache-control"], "no-store");
+    assert.deepEqual(ownList.json(), {
+      csrfToken: ownHeaders["x-csrf-token"],
+      bookmarks: [{ id: named.id, title: "Emoji", offset: 1 }],
+      groups: [{ id: group.id, name: "Mine" }],
+    });
+    const otherList = (await list(book.id, headers(other.id).cookie)).json();
+    assert.deepEqual(otherList.bookmarks, []);
+    assert.deepEqual(otherList.groups, [{ id: foreignGroup.id, name: "Theirs" }]);
+    assert.equal((await list(otherBook.id, headers(reader.id).cookie)).statusCode, 404);
+    assert.equal((await list()).statusCode, 401);
+
     const unnamed = await create({ title: " ", description: "Ignored", endOffset: 3, placements: [group.id] });
     assert.equal(unnamed.statusCode, 201);
     assert.equal(unnamed.json().description, null);

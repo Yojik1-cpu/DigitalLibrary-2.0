@@ -2,7 +2,8 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 import type { Queryable } from "../auth.js";
 import { deny, isHttpError, requireRole, requireUser, type HttpError } from "../http/access.js";
-import { rejectCookieMutation } from "../http/forms.js";
+import type { ReaderBookmarks } from "../contracts/bookmark.js";
+import { csrfTokenForSession, rejectCookieMutation } from "../http/forms.js";
 
 type Options = { database: Queryable & { connect?: Pool["connect"] }; sessionSecret: string };
 type Fields = {
@@ -66,6 +67,41 @@ export async function deleteBookmark(
 }
 
 export function registerBookmarkRoutes(app: FastifyInstance, options: Options): void {
+  app.get<{ Params: { bookId: string }; Querystring: { sectionId?: string } }>(
+    "/api/books/:bookId/bookmarks",
+    async (request, reply) => {
+      const access = await requireBookmarkReader(request, options);
+      if (isHttpError(access)) return deny(reply, access);
+      const { bookId } = request.params;
+      const { sectionId } = request.query;
+      if (!validBookmarkId(bookId) || !validBookmarkId(sectionId)) return deny(reply, notFound);
+      const section = await options.database.query(
+        "SELECT id FROM sections WHERE book_id = $1 AND id = $2", [bookId, sectionId],
+      );
+      if (!section.rowCount) return deny(reply, notFound);
+
+      const [bookmarks, groups] = await Promise.all([
+        options.database.query<ReaderBookmarks["bookmarks"][number]>(
+          `SELECT id, title, start_offset AS offset FROM bookmarks
+           WHERE book_id = $1 AND section_id = $2 AND reader_id = $3
+           ORDER BY start_offset, id`, [bookId, sectionId, access.user.id],
+        ),
+        options.database.query<ReaderBookmarks["groups"][number]>(
+          `SELECT g.id, g.name FROM groups AS g
+           JOIN group_books AS membership ON membership.group_id = g.id
+           WHERE membership.book_id = $1 AND g.owner_id = $2
+           ORDER BY g.name, g.id`, [bookId, access.user.id],
+        ),
+      ]);
+      const result: ReaderBookmarks = {
+        csrfToken: csrfTokenForSession(access.sessionToken, options.sessionSecret),
+        bookmarks: bookmarks.rows,
+        groups: groups.rows,
+      };
+      return reply.header("Cache-Control", "no-store").send(result);
+    },
+  );
+
   app.post<{ Params: { bookId: string }; Body: Fields }>(
     "/api/books/:bookId/bookmarks",
     async (request, reply) => {
