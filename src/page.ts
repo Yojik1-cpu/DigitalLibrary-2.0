@@ -6,7 +6,6 @@ export type PageRoute =
   | "my-groups"
   | "my-requests"
   | "requests"
-  | "my-library"
   | "book-management";
 
 export function renderApplicationPage(
@@ -20,7 +19,6 @@ export function renderApplicationPage(
       ? [
           { href: "/my-groups", label: "Мои группы", route: "my-groups" },
           { href: "/my-requests", label: "Мои заявки", route: "my-requests" },
-          { href: "/my-library", label: "Моя полка", route: "my-library" },
         ]
       : [
           { href: "/requests", label: "Заявки", route: "requests" },

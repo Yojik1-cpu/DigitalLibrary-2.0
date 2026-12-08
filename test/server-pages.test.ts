@@ -159,6 +159,7 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.equal(readerCatalog.statusCode, 200);
     assert.match(readerCatalog.body, /href="\/my-requests"/);
     assert.match(readerCatalog.body, /href="\/my-groups">Мои группы/);
+    assert.doesNotMatch(readerCatalog.body, /href="\/my-library"/);
     assert.doesNotMatch(readerCatalog.body, /data-group-picker-book=/);
     assert.doesNotMatch(readerCatalog.body, /group-picker-dialog/);
     assert.doesNotMatch(readerCatalog.body, /data-confirm=/);
@@ -252,15 +253,7 @@ test("server pages use integrated styles and role-aware application navigation",
       url: "/my-library",
       headers: { cookie: readerCookie },
     });
-    assert.equal(myLibrary.statusCode, 200);
-    assert.match(myLibrary.body, /aria-current="page">Моя полка/);
-    assert.doesNotMatch(myLibrary.body, /недоступно|не подключён/);
-    const librarianOnReaderShelf = await librarianApp.inject({
-      method: "GET",
-      url: "/my-library",
-      headers: { cookie: cookieFor() },
-    });
-    assert.equal(librarianOnReaderShelf.statusCode, 403);
+    assert.equal(myLibrary.statusCode, 404);
 
     const fulfilledRequests = await fulfilledReaderApp.inject({
       method: "GET",
