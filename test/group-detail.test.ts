@@ -1,0 +1,81 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { migrate } from "../db/migrate.js";
+import { buildApp } from "../src/app.js";
+import { createSessionToken } from "../src/auth.js";
+import { csrfTokenForSession } from "../src/http/forms.js";
+import { createTestDatabase } from "./database.js";
+import { insertLocalBookmark } from "./fixtures/bookmarks.js";
+
+test("groups collect current personal and scoped bookmarks without copying them", {
+  skip: !process.env.TEST_DATABASE_URL && "TEST_DATABASE_URL is not set",
+}, async () => {
+  const database = await createTestDatabase();
+  const sessionSecret = "group-bookmarks-test";
+  const app = buildApp({ database: database.pool, sessionSecret });
+  try {
+    await migrate(database.pool);
+    const { rows: [reader, other] } = await database.pool.query<{ id: string }>(
+      `INSERT INTO users (login, password_hash, role)
+       VALUES ('reader', 'unused', 'reader'), ('other', 'unused', 'reader') RETURNING id`,
+    );
+    const { rows: [one, two] } = await database.pool.query<{ id: string }>(
+      "INSERT INTO groups (owner_id, name) VALUES ($1, 'First'), ($1, 'Second') RETURNING id", [reader.id],
+    );
+    const { rows: [book] } = await database.pool.query<{ id: string }>(
+      "INSERT INTO books (title) VALUES ('Shared book') RETURNING id",
+    );
+    await database.pool.query(
+      "INSERT INTO group_books (group_id, book_id) VALUES ($1, $3), ($2, $3)", [one.id, two.id, book.id],
+    );
+    const local = await insertLocalBookmark(database.pool, reader.id, book.id);
+    await database.pool.query("UPDATE bookmarks SET title = 'Personal note' WHERE id = $1", [local.id]);
+    const { rows: [foreign] } = await database.pool.query<{ id: string }>(
+      `INSERT INTO bookmarks (reader_id, book_id, section_id, start_offset, title)
+       SELECT $1, book_id, id, 0, 'Private note' FROM sections WHERE book_id = $2 RETURNING id`,
+      [other.id, book.id],
+    );
+    await database.pool.query("INSERT INTO bookmark_placements (bookmark_id, book_id) VALUES ($1, $2)", [foreign.id, book.id]);
+    const { rows: [scoped] } = await database.pool.query<{ id: string }>(
+      `INSERT INTO bookmarks (reader_id, book_id, section_id, start_offset, title)
+       SELECT $1, book_id, id, 0, 'Group note' FROM sections WHERE book_id = $2 RETURNING id`,
+      [reader.id, book.id],
+    );
+    await database.pool.query(
+      "INSERT INTO bookmark_placements (bookmark_id, book_id, group_id) VALUES ($1, $2, $3)", [scoped.id, book.id, one.id],
+    );
+    const token = createSessionToken(reader.id, sessionSecret);
+    const headers = { cookie: `dl_session=${token}` };
+    const group = (id: string) => app.inject({ url: `/my-groups/${id}`, headers });
+    const formHeaders = { ...headers, "content-type": "application/x-www-form-urlencoded" };
+    const csrf = csrfTokenForSession(token, sessionSecret);
+    const mutate = (url: string) => app.inject({
+      method: "POST", url, headers: formHeaders, payload: `_csrf=${csrf}`,
+    });
+
+    const first = await group(one.id);
+    const second = await group(two.id);
+    assert.match(first.body, /Personal note/);
+    assert.match(second.body, /Personal note/);
+    assert.match(first.body, /Group note/);
+    assert.ok(first.body.includes(`&amp;groupId=${one.id}`));
+    assert.doesNotMatch(second.body, /Group note/);
+    assert.doesNotMatch(first.body + second.body, /Private note/);
+
+    const foreignRequest = await app.inject({
+      url: `/my-groups/${one.id}`, headers: { cookie: `dl_session=${createSessionToken(other.id, sessionSecret)}` },
+    });
+    assert.equal(foreignRequest.statusCode, 403);
+    assert.equal((await mutate(`/my-groups/${one.id}/bookmarks/${scoped.id}/remove-placement`)).statusCode, 303);
+    assert.doesNotMatch((await group(one.id)).body, /Group note/);
+    assert.equal((await mutate(`/my-groups/${two.id}/books/${book.id}/remove`)).statusCode, 303);
+    assert.match((await group(two.id)).body, /Закладок пока нет/);
+    assert.match((await group(one.id)).body, /Personal note/);
+
+    assert.equal((await mutate(`/my-bookmarks/${local.id}/delete`)).statusCode, 303);
+    assert.doesNotMatch((await group(one.id)).body, /Personal note/);
+  } finally {
+    await app.close();
+    await database.close();
+  }
+});

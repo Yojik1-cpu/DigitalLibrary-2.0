@@ -8,6 +8,8 @@ import { deny, isHttpError, requireRole, requireUser } from "../http/access.js";
 import { csrfTokenForSession, rejectCookieMutation } from "../http/forms.js";
 import { renderApplicationPage } from "../page.js";
 import { escapeHtml } from "../views.js";
+import { bookmarkListMarkup, listBookmarks } from "./bookmark-lists.js";
+import { requireBookmarkReader, validBookmarkId } from "./bookmarks.js";
 
 type GroupsDatabase = Queryable & {
   connect?: Pool["connect"];
@@ -269,6 +271,8 @@ async function renderGroupDetail(
   role: Role,
 ): Promise<string> {
   const csrfToken = csrfTokenForSession(sessionToken, options.sessionSecret);
+  const bookmarks = await listBookmarks(options.database, group.owner_id, { groupId: group.id });
+  const bookmarkPath = `/my-groups/${group.id}/bookmarks`;
   const content = `${heading(group.name, group.description)}
     <div class="group-actions">
       <a class="text-button" href="/my-groups">Все группы</a>
@@ -278,7 +282,11 @@ async function renderGroupDetail(
         <button class="delete-book" type="submit">Удалить группу</button>
       </form>
     </div>
-    <section class="group-book-section" aria-label="Книги в группе">${bookListMarkup(books, group.id, csrfToken)}</section>`;
+    <section class="group-book-section" aria-label="Книги в группе">${bookListMarkup(books, group.id, csrfToken)}</section>
+    <section class="group-list-section" aria-labelledby="group-bookmarks-title">
+      <h2 id="group-bookmarks-title">Закладки группы</h2>
+      ${bookmarkListMarkup(bookmarks, bookmarkPath, csrfToken, group.id)}
+    </section>`;
   return page(content, role);
 }
 
@@ -365,6 +373,27 @@ export function registerGroupsRoutes(
   app: FastifyInstance,
   options: GroupsRouteOptions,
 ): void {
+  app.post<{ Params: { groupId: string; bookmarkId: string } }>(
+    "/my-groups/:groupId/bookmarks/:bookmarkId/remove-placement",
+    async (request, reply) => {
+      const access = await requireBookmarkReader(request, options);
+      if (isHttpError(access)) return deny(reply, access);
+      const groupId = normalizeId(request.params.groupId);
+      const { bookmarkId } = request.params;
+      if (!groupId || !validBookmarkId(bookmarkId)) {
+        return reply.code(404).send({ error: "Not found" });
+      }
+      const group = await ownedGroupOrDeny(options, groupId, access.user.id, reply);
+      if (!group) return reply;
+      await options.database.query(
+        `DELETE FROM bookmark_placements AS placement USING bookmarks AS bm
+         WHERE placement.bookmark_id = bm.id AND bm.id = $1 AND bm.reader_id = $2
+           AND placement.group_id = $3`,
+        [bookmarkId, access.user.id, group.id],
+      );
+      return reply.redirect(`/my-groups/${group.id}`, 303);
+    },
+  );
   app.get("/my-groups", async (request, reply) => {
     const access = await requireUser(request, options);
     if (isHttpError(access)) {

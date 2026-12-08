@@ -7,6 +7,7 @@ import { registerBookCardRoutes } from "./routes/book-card.js";
 import { registerBookMetadataEditRoutes } from "./routes/book-metadata-edit.js";
 import { registerBookUploadRoutes } from "./routes/book-upload.js";
 import { registerBookmarkRoutes } from "./routes/bookmarks.js";
+import { registerBookmarkListRoutes } from "./routes/bookmark-lists.js";
 import {
   registerBookDeleteRoutes,
   type BookDeleteDatabase,
@@ -80,6 +81,7 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
   registerBookMetadataEditRoutes(app, { database, sessionSecret });
   registerBookDeleteRoutes(app, { database, sessionSecret });
   registerBookmarkRoutes(app, { database, sessionSecret });
+  registerBookmarkListRoutes(app, { database, sessionSecret });
   registerGroupsRoutes(app, { database, sessionSecret });
   registerGroupBooksRoutes(app, { database, sessionSecret });
   registerBookUploadRoutes(app, {

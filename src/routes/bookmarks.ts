@@ -52,17 +52,13 @@ export async function deleteBookmark(
   bookmarkId: string,
   readerId: string,
   bookId?: string,
-  groupId?: string,
 ): Promise<HttpError | null> {
   const removed = await database.query(
     `DELETE FROM bookmarks
      WHERE id = $1 AND reader_id = $2
        AND ($3::bigint IS NULL OR book_id = $3)
-       AND ($4::bigint IS NULL OR EXISTS (
-         SELECT 1 FROM bookmark_placements WHERE bookmark_id = $1 AND group_id = $4
-       ))
      RETURNING id`,
-    [bookmarkId, readerId, bookId ?? null, groupId ?? null],
+    [bookmarkId, readerId, bookId ?? null],
   );
   if (removed.rowCount) return null;
   const existing = await database.query("SELECT id FROM bookmarks WHERE id = $1", [bookmarkId]);

@@ -4,6 +4,7 @@ import type { Role } from "./auth.js";
 export type PageRoute =
   | "catalog"
   | "my-groups"
+  | "my-bookmarks"
   | "my-requests"
   | "requests"
   | "book-management";
@@ -18,6 +19,7 @@ export function renderApplicationPage(
     role === "reader"
       ? [
           { href: "/my-groups", label: "Мои группы", route: "my-groups" },
+          { href: "/my-bookmarks", label: "Мои закладки", route: "my-bookmarks" },
           { href: "/my-requests", label: "Мои заявки", route: "my-requests" },
         ]
       : [
