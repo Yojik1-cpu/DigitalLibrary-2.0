@@ -18,7 +18,20 @@
       .reader-main button { padding: .5rem .75rem; font: inherit; }
       .reader-bookmark-slot:empty { display: none; }
       .reader-header .topbar { gap: .5rem clamp(.5rem, 2vw, 1.5rem); }
-      .reader-bookmark-slot button { padding: .4rem .65rem; font: inherit; cursor: pointer; }
+      .reader-bookmark-trigger {
+        inline-size: 2rem; block-size: 2rem; display: grid; place-items: center; padding: 0;
+        border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--ink);
+      }
+      .reader-bookmark-trigger:hover { border-color: #c9c9cb; background: var(--warm); }
+      .reader-bookmark-trigger:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+      .reader-bookmark-trigger::before {
+        content: ""; inline-size: 14px; block-size: 17px; background: currentColor;
+        clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%, 0 0,
+          12% 10%, 12% 83%, 50% 63%, 88% 83%, 88% 10%, 12% 10%);
+      }
+      @media (pointer: coarse) {
+        .reader-bookmark-trigger { inline-size: 2.5rem; block-size: 2.5rem; }
+      }
       .reader-bookmark-dialog {
         box-sizing: border-box; width: min(28rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem);
         border: 1px solid #d6d3d1; border-radius: .6rem; padding: 1rem; color: #292524; background: #fafaf9;

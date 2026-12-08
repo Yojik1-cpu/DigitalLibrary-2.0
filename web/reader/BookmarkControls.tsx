@@ -150,12 +150,13 @@ export function BookmarkControls({ api, section, offset, groupId, content }: Pro
   if (!slot) return null;
 
   return createPortal(<>
-    <button ref={opener} type="button" onMouseDown={event => {
+    <button ref={opener} type="button" className="reader-bookmark-trigger"
+      aria-label="Добавить закладку" title="Добавить закладку" aria-haspopup="dialog" onMouseDown={event => {
       const anchor = document.getSelection()?.anchorNode;
       if (anchor && content.current?.contains(anchor)) event.preventDefault();
     }} onClick={() => {
       if (content.current) setOpened({ position: bookmarkPosition(content.current, section.plainText, offset) });
-    }}>Добавить закладку</button>
+    }} />
     {opened && <BookmarkDialog api={api} sectionId={section.id} groupId={groupId}
       position={opened.position} onClose={() => {
         setOpened(null);
