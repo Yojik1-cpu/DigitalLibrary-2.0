@@ -43,10 +43,7 @@ export async function listBookmarks(
      JOIN bookmark_placements AS placement ON placement.bookmark_id = bm.id
      LEFT JOIN groups AS g ON g.id = placement.group_id
      WHERE bm.reader_id = $1 AND ($2::bigint IS NULL OR bm.book_id = $2)
-       AND ($3::bigint IS NULL OR (
-         EXISTS (SELECT 1 FROM group_books WHERE group_id = $3 AND book_id = bm.book_id)
-         AND (placement.group_id IS NULL OR placement.group_id = $3)
-       ))
+       AND ($3::bigint IS NULL OR placement.group_id = $3)
      GROUP BY bm.id, b.title, s.title
      ORDER BY bm.created_at DESC, bm.id DESC`,
     [readerId, scope.bookId ?? null, scope.groupId ?? null],
@@ -157,8 +154,8 @@ export function registerBookmarkListRoutes(app: FastifyInstance, options: Option
         );
         list = bookmarkFoldersMarkup(bookmarks, rows);
       } else {
-        const inFolder = folder === undefined ? bookmarks : bookmarks.flatMap(bookmark => {
-          const placements = bookmark.placements.filter(placement => placement.groupId === (groupId ?? null));
+        const inFolder = folder !== "local" ? bookmarks : bookmarks.flatMap(bookmark => {
+          const placements = bookmark.placements.filter(placement => placement.groupId === null);
           return placements.length ? [{ ...bookmark, placements }] : [];
         });
         const csrf = csrfTokenForSession(access.sessionToken, options.sessionSecret);
