@@ -64,3 +64,49 @@ test("reader lists show only owned bookmarks and remove them from both views", {
     await database.close();
   }
 });
+
+test("my bookmarks group placements without duplicating cards", {
+  skip: !process.env.TEST_DATABASE_URL && "TEST_DATABASE_URL is not set",
+}, async () => {
+  const database = await createTestDatabase();
+  const sessionSecret = "grouped-bookmarks-test";
+  const app = buildApp({ database: database.pool, sessionSecret });
+  try {
+    await migrate(database.pool);
+    const { rows: [reader] } = await database.pool.query<{ id: string }>(
+      "INSERT INTO users (login, password_hash, role) VALUES ('reader', 'unused', 'reader') RETURNING id",
+    );
+    const { rows: [book] } = await database.pool.query<{ id: string }>(
+      "INSERT INTO books (title) VALUES ('Book') RETURNING id",
+    );
+    const local = await insertLocalBookmark(database.pool, reader.id, book.id);
+    await database.pool.query("UPDATE bookmarks SET title = 'Only in the book' WHERE id = $1", [local.id]);
+    const { rows: [group] } = await database.pool.query<{ id: string }>(
+      "INSERT INTO groups (owner_id, name) VALUES ($1, 'Group <1>') RETURNING id", [reader.id],
+    );
+    await database.pool.query("INSERT INTO group_books (group_id, book_id) VALUES ($1, $2)", [group.id, book.id]);
+    const { rows: [grouped, shared] } = await database.pool.query<{ id: string }>(
+      `INSERT INTO bookmarks (reader_id, book_id, section_id, start_offset, title)
+       SELECT reader_id, book_id, section_id, 0, titles.title
+       FROM bookmarks CROSS JOIN (VALUES ('Only in the group'), ('Shared bookmark')) AS titles(title)
+       WHERE id = $1 RETURNING id`, [local.id],
+    );
+    await database.pool.query(
+      "INSERT INTO bookmark_placements (bookmark_id, book_id, group_id) VALUES ($1, $3, $4), ($2, $3, $4), ($2, $3, NULL)",
+      [grouped.id, shared.id, book.id, group.id],
+    );
+    const token = createSessionToken(reader.id, sessionSecret);
+    const page = await app.inject({ url: "/my-bookmarks", headers: { cookie: `dl_session=${token}` } });
+    assert.equal(page.statusCode, 200);
+    const sections = page.body.match(/<section class="bookmark-list-section"[\s\S]*?<\/section>/g) ?? [];
+    assert.equal(sections.length, 3);
+    assert.match(sections[0], /В книге<\/h2>[\s\S]*?Only in the book/);
+    assert.match(sections[1], /Группа «Group &lt;1&gt;»<\/h2>[\s\S]*?Only in the group/);
+    assert.match(sections[2], /В нескольких местах<\/h2>[\s\S]*?Shared bookmark/);
+    assert.match(sections[2], /Открыть в читалке[\s\S]*?Открыть в группе «Group &lt;1&gt;»/);
+    assert.equal(page.body.match(/Shared bookmark/g)?.length, 1);
+  } finally {
+    await app.close();
+    await database.close();
+  }
+});
