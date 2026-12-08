@@ -21,10 +21,18 @@ import { registerReadingStateRoutes } from "./routes/reading-state.js";
 import { registerSectionPlaceholderRoutes } from "./routes/section-placeholders.js";
 import { registerReaderShellRoutes } from "./routes/reader-shell.js";
 import { uploadLimits, type UploadLimits } from "./import/limits.js";
+import { EmbeddingQueue } from "./embedding/queue.js";
+
+declare module "fastify" {
+  interface FastifyInstance {
+    embeddingQueue: EmbeddingQueue;
+  }
+}
 
 export type AppOptions = Omit<Partial<AuthRouteOptions>, "database"> & {
   database?: BookDeleteDatabase;
   uploadLimits?: UploadLimits;
+  embeddingQueue?: EmbeddingQueue;
   logger?: boolean;
 };
 
@@ -44,6 +52,9 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
   }
 
   const app = Fastify({ logger: options.logger ?? false });
+  const embeddingQueue = options.embeddingQueue ?? new EmbeddingQueue();
+  app.decorate("embeddingQueue", embeddingQueue);
+  app.addHook("onClose", () => embeddingQueue.close());
   const effectiveUploadLimits = options.uploadLimits ?? uploadLimits;
   app.register(multipart, {
     limits: {

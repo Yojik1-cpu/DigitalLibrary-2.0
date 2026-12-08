@@ -1,0 +1,178 @@
+import { Worker } from "node:worker_threads";
+import type { WorkerReply } from "./worker.js";
+
+export type QueueEmbeddingResult =
+  | WorkerReply
+  | { status: "timeout" | "overloaded" | "closed" };
+
+type QueueOptions = {
+  maxQueued?: number;
+  timeoutMs?: number;
+  adapterUrl?: URL;
+};
+
+type Job = {
+  text: string;
+  deadline: number;
+  timer: NodeJS.Timeout;
+  resolve: (result: QueueEmbeddingResult) => void;
+};
+
+function workerEntry(): URL {
+  if (!import.meta.url.endsWith(".ts")) {
+    return new URL("./worker.js", import.meta.url);
+  }
+
+  // The source entry point also runs on Node versions that need tsx for TypeScript.
+  const tsx = JSON.stringify(import.meta.resolve("tsx/esm/api"));
+  const source = JSON.stringify(new URL("./worker.ts", import.meta.url).href);
+  const parent = JSON.stringify(import.meta.url);
+  const script = `import { tsImport } from ${tsx}; await tsImport(${source}, ${parent});`;
+  return new URL(`data:text/javascript,${encodeURIComponent(script)}`);
+}
+
+export class EmbeddingQueue {
+  private readonly maxQueued: number;
+  private readonly timeoutMs: number;
+  private readonly adapterUrl?: string;
+  private readonly pending: Job[] = [];
+  private active?: Job;
+  private worker?: Worker;
+  private retiring?: Promise<void>;
+  private closing?: Promise<void>;
+
+  constructor({ maxQueued = 16, timeoutMs = 3_000, adapterUrl }: QueueOptions = {}) {
+    if (!Number.isSafeInteger(maxQueued) || maxQueued < 0 ||
+      !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647) {
+      throw new RangeError("Invalid embedding queue limits");
+    }
+    this.maxQueued = maxQueued;
+    this.timeoutMs = timeoutMs;
+    this.adapterUrl = adapterUrl?.href;
+  }
+
+  embed(text: string): Promise<QueueEmbeddingResult> {
+    if (this.closing) {
+      return Promise.resolve({ status: "closed" });
+    }
+    if ((this.active || this.retiring) && this.pending.length >= this.maxQueued) {
+      return Promise.resolve({ status: "overloaded" });
+    }
+
+    return new Promise((resolve) => {
+      const job: Job = {
+        text,
+        deadline: performance.now() + this.timeoutMs,
+        timer: setTimeout(() => this.expire(job), this.timeoutMs),
+        resolve,
+      };
+      this.pending.push(job);
+      this.pump();
+    });
+  }
+
+  close(): Promise<void> {
+    if (!this.closing) {
+      this.closing = this.worker ? this.retire(this.worker) : this.retiring ?? Promise.resolve();
+      this.completeActive({ status: "closed" });
+      for (const job of this.pending.splice(0)) {
+        this.complete(job, { status: "closed" });
+      }
+    }
+    return this.closing;
+  }
+
+  private pump(): void {
+    while (!this.active && !this.retiring && !this.closing) {
+      const job = this.pending.shift();
+      if (!job) {
+        return;
+      }
+      if (performance.now() >= job.deadline) {
+        this.complete(job, { status: "timeout" });
+        continue;
+      }
+
+      this.active = job;
+      try {
+        const worker = this.worker ?? this.startWorker();
+        worker.postMessage(job.text);
+      } catch {
+        if (this.worker) {
+          this.retire(this.worker);
+        }
+        this.completeActive({ status: "worker-error" });
+      }
+    }
+  }
+
+  private startWorker(): Worker {
+    const worker = new Worker(workerEntry(), {
+      workerData: { adapterUrl: this.adapterUrl },
+      execArgv: [],
+    });
+    this.worker = worker;
+    worker.on("message", (result: WorkerReply) => {
+      const job = this.active;
+      if (this.worker !== worker || !job) {
+        return;
+      }
+      if (performance.now() >= job.deadline) {
+        this.expire(job);
+        return;
+      }
+      this.completeActive(result);
+      this.pump();
+    });
+    const onFailure = () => {
+      if (this.worker === worker) {
+        this.retire(worker);
+        this.completeActive({ status: "worker-error" });
+      }
+    };
+    worker.on("error", onFailure);
+    worker.on("exit", onFailure);
+    return worker;
+  }
+
+  private expire(job: Job): void {
+    if (job === this.active) {
+      if (this.worker) {
+        this.retire(this.worker);
+      }
+      this.completeActive({ status: "timeout" });
+      this.pump();
+      return;
+    }
+
+    const index = this.pending.indexOf(job);
+    if (index !== -1) {
+      this.pending.splice(index, 1);
+      this.complete(job, { status: "timeout" });
+    }
+  }
+
+  private retire(worker: Worker): Promise<void> {
+    this.worker = undefined;
+    const retiring = worker.terminate().then(() => undefined, () => undefined);
+    this.retiring = retiring;
+    void retiring.then(() => {
+      this.retiring = undefined;
+      this.pump();
+    });
+    return retiring;
+  }
+
+  private completeActive(result: QueueEmbeddingResult): void {
+    const job = this.active;
+    this.active = undefined;
+    if (job) {
+      this.complete(job, result);
+    }
+  }
+
+  private complete(job: Job, result: QueueEmbeddingResult): void {
+    clearTimeout(job.timer);
+    job.resolve(result);
+  }
+}
