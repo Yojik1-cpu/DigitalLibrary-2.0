@@ -100,6 +100,38 @@ function listPath(bookId?: string) {
   return bookId ? `/books/${bookId}/bookmarks` : "/my-bookmarks";
 }
 
+function groupedBookmarkListMarkup(bookmarks: readonly BookmarkRow[], csrfToken: string) {
+  const base = listPath();
+  if (!bookmarks.length) return bookmarkListMarkup(bookmarks, base, csrfToken);
+
+  const local: BookmarkRow[] = [];
+  const shared: BookmarkRow[] = [];
+  const groups = new Map<string, { heading: string; bookmarks: BookmarkRow[] }>();
+  for (const bookmark of bookmarks) {
+    const [placement] = bookmark.placements;
+    if (bookmark.placements.length > 1) {
+      shared.push(bookmark);
+    } else if (placement.groupId === null) {
+      local.push(bookmark);
+    } else {
+      const group = groups.get(placement.groupId) ?? { heading: `Группа «${placement.label}»`, bookmarks: [] };
+      group.bookmarks.push(bookmark);
+      groups.set(placement.groupId, group);
+    }
+  }
+
+  const sections = [
+    { heading: "В книге", bookmarks: local },
+    ...[...groups.values()].sort((a, b) => a.heading.localeCompare(b.heading, "ru")),
+    { heading: "В нескольких местах", bookmarks: shared },
+  ];
+  return sections.filter(section => section.bookmarks.length).map((section, index) => `
+    <section class="bookmark-list-section" aria-labelledby="bookmark-section-${index}">
+      <h2 id="bookmark-section-${index}">${escapeHtml(section.heading)}</h2>
+      ${bookmarkListMarkup(section.bookmarks, base, csrfToken)}
+    </section>`).join("");
+}
+
 export function registerBookmarkListRoutes(app: FastifyInstance, options: Options): void {
   for (const url of ["/my-bookmarks", "/books/:bookId/bookmarks"]) {
     app.get<{ Params: PageParams }>(url, async (request, reply) => {
@@ -120,8 +152,10 @@ export function registerBookmarkListRoutes(app: FastifyInstance, options: Option
       const back = bookId ? `<a class="text-button group-back" href="/books/${bookId}">К карточке книги</a>` : "";
       const page = renderApplicationPage(await readFile(template, "utf8"), { heading }, access.user.role,
         bookId ? "catalog" : "my-bookmarks");
+      const list = bookId ? bookmarkListMarkup(bookmarks, listPath(bookId), csrf)
+        : groupedBookmarkListMarkup(bookmarks, csrf);
       return reply.type("text/html; charset=utf-8").header("Cache-Control", "no-store")
-        .send(page.replace("<!--BOOKMARKS-->", () => back + bookmarkListMarkup(bookmarks, listPath(bookId), csrf)));
+        .send(page.replace("<!--BOOKMARKS-->", () => back + list));
     });
 
     app.post<{ Params: PageParams & { bookmarkId: string } }>(`${url}/:bookmarkId/delete`, async (request, reply) => {
