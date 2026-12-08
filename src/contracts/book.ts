@@ -45,3 +45,17 @@ export type TocEntry = {
   title: string;
   anchor: string | null;
 };
+
+export type ReaderBook = {
+  firstSectionId: SectionId | null;
+  role: "reader" | "librarian";
+};
+
+export type ReaderSection = {
+  id: SectionId;
+  title: string | null;
+  plainText: string;
+  safeHtml: string;
+  previousSectionId: SectionId | null;
+  nextSectionId: SectionId | null;
+};

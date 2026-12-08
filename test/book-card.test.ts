@@ -61,7 +61,7 @@ test(
       assert.match(card.body, /href="\/assets\/library\.css"/);
       assert.match(card.body, /class="site-navigation"/);
       assert.match(card.body, /href="\/">Вернуться в каталог/);
-      assert.doesNotMatch(card.body, /\/reader\//);
+      assert.ok(card.body.includes(`href="/reader/${kolobokId}">Читать с начала`));
 
       const guide = await database.pool.query<{ id: string }>(
         `INSERT INTO books (title, author, year, description, tags, open_count)
@@ -95,7 +95,7 @@ test(
       assert.match(guideCard.body, /class="year">2020</);
       assert.match(guideCard.body, /folk/);
       assert.match(guideCard.body, /Содержание/);
-      assert.ok(guideCard.body.indexOf("start") < guideCard.body.indexOf("end"));
+      assert.ok(guideCard.body.indexOf(">Start</a>") < guideCard.body.indexOf(">End</a>"));
       assert.match(
         guideCard.body,
         new RegExp(`data-section-id="${sections.rows[0].id}"`),
@@ -104,7 +104,7 @@ test(
         guideCard.body,
         new RegExp(`data-section-id="${sections.rows[1].id}"`),
       );
-      assert.doesNotMatch(guideCard.body, /\/reader\//);
+      assert.ok(guideCard.body.includes(`/reader/${guideId}?sectionId=${sections.rows[1].id}&amp;offset=0`));
 
       await app.inject({
         method: "GET",

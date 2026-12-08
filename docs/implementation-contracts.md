@@ -1,7 +1,6 @@
 # Implementation contracts
 
-This document records the deliberately small first-stage contract for the
-Digital Library server scaffold.
+This document records the implementation contracts for Digital Library.
 
 ## Confirmed contracts
 
@@ -41,9 +40,21 @@ Digital Library server scaffold.
 
 ## Product scope
 
-Metadata editing and librarian EPUB import are implemented on the integrated
-desktop pages. Catalog search and a full EPUB reader remain outside the current
-product flow.
+- The reader loads one section at a time through the authenticated content API.
+  Section reads return neighbouring section IDs and never record an opening or
+  progress. Images are served separately from stored local resources.
+- Links address the reader by section ID and UTF-16 offset. Personal progress
+  is recorded after rendering the requested position. A group reading link
+  validates current membership; group reading leaves personal progress intact.
+- Bookmark records keep the text position separately from their personal and
+  group placements. Group lists render the relevant bookmarks from the books
+  currently in that group.
+- Catalog search uses metadata. The fragment index and background embedding
+  queue are available for integration; the default provider reports that real
+  embeddings are unavailable.
+
+Screen pagination, continuous scroll progress, bookmark creation in the
+reader, import-time index jobs, and in-book search remain follow-up work.
 
 ## Open decisions
 

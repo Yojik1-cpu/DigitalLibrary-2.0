@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { isHttpError, requireUser } from "../http/access.js";
 import { renderTemplate } from "../views.js";
 import type { AuthRouteOptions } from "./auth.js";
@@ -21,7 +21,10 @@ export function registerReaderShellRoutes(
   options: AuthRouteOptions,
   buildDirectory = path.resolve("dist/reader"),
 ): void {
-  app.get<{ Params: { bookId: string } }>("/reader/:bookId", async (request, reply) => {
+  const renderReader = async (
+    request: FastifyRequest<{ Params: { bookId: string } }>,
+    reply: FastifyReply,
+  ) => {
     const access = await requireUser(request, options);
     if (isHttpError(access)) return reply.redirect("/login");
 
@@ -43,7 +46,9 @@ export function registerReaderShellRoutes(
       if (!missingFile(error)) throw error;
       return reply.code(503).send({ error: "Reader build missing. Run npm --prefix web/reader run build." });
     }
-  });
+  };
+  app.get("/reader/:bookId", renderReader);
+  app.get("/books/:bookId/read", renderReader);
 
   app.get<{ Params: { filename: string } }>("/reader-assets/assets/:filename", async (request, reply) => {
     const { filename } = request.params;

@@ -11,32 +11,11 @@ type PlaceholderOptions = {
   sessionSecret: string;
 };
 
-type BookRow = {
-  id: string;
-  title: string;
-};
-
 const viewPath = (filename: string) =>
   path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
     `../../views/${filename}`,
   );
-
-function normalizeBookId(value: string): string | null {
-  if (!/^\d+$/.test(value)) {
-    return null;
-  }
-
-  const normalized = value.replace(/^0+/, "");
-  if (
-    normalized.length === 0 ||
-    normalized.length > 19 ||
-    (normalized.length === 19 && normalized > "9223372036854775807")
-  ) {
-    return null;
-  }
-  return normalized;
-}
 
 export function registerSectionPlaceholderRoutes(
   app: FastifyInstance,
@@ -61,43 +40,4 @@ export function registerSectionPlaceholderRoutes(
       "book-management",
     );
   });
-
-  app.get<{ Params: { bookId: string } }>(
-    "/books/:bookId/read",
-    async (request, reply) => {
-      const access = await requireUser(request, options);
-      if (isHttpError(access)) {
-        return reply.redirect("/login");
-      }
-
-      const bookId = normalizeBookId(request.params.bookId);
-      if (!bookId) {
-        return reply.code(404).type("text/html; charset=utf-8").send(
-          "<p>Book not found.</p>",
-        );
-      }
-
-      const result = await options.database.query<BookRow>(
-        "SELECT id, title FROM books WHERE id = $1",
-        [bookId],
-      );
-      const book = result.rows[0];
-      if (!book) {
-        return reply.code(404).type("text/html; charset=utf-8").send(
-          "<p>Book not found.</p>",
-        );
-      }
-
-      reply.type("text/html; charset=utf-8");
-      return renderApplicationPage(
-        await readFile(viewPath("book-reader-placeholder.html"), "utf8"),
-        {
-          bookTitle: book.title,
-          bookId: book.id,
-        },
-        access.user.role,
-        "catalog",
-      );
-    },
-  );
 }
