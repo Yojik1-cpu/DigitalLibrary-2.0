@@ -33,7 +33,7 @@ test("reader lists show only owned bookmarks and remove them from both views", {
     const token = createSessionToken(reader.id, sessionSecret);
     const headers = { cookie: `dl_session=${token}` };
     const bookPath = `/books/${book.id}/bookmarks`;
-    for (const url of ["/my-bookmarks", bookPath]) {
+    for (const url of ["/my-bookmarks/local", bookPath]) {
       const page = await app.inject({ url, headers });
       assert.equal(page.statusCode, 200);
       assert.match(page.body, /Book &lt;1&gt;/);
@@ -54,7 +54,7 @@ test("reader lists show only owned bookmarks and remove them from both views", {
     assert.equal(removed.statusCode, 303);
     assert.equal(removed.headers.location, bookPath);
 
-    for (const url of ["/my-bookmarks", bookPath]) {
+    for (const url of ["/my-bookmarks/local", bookPath]) {
       const page = await app.inject({ url, headers });
       assert.match(page.body, /Закладок пока нет/);
     }
@@ -65,7 +65,7 @@ test("reader lists show only owned bookmarks and remove them from both views", {
   }
 });
 
-test("my bookmarks group placements without duplicating cards", {
+test("my bookmarks opens each placement from its own folder", {
   skip: !process.env.TEST_DATABASE_URL && "TEST_DATABASE_URL is not set",
 }, async () => {
   const database = await createTestDatabase();
@@ -81,8 +81,8 @@ test("my bookmarks group placements without duplicating cards", {
     );
     const local = await insertLocalBookmark(database.pool, reader.id, book.id);
     await database.pool.query("UPDATE bookmarks SET title = 'Only in the book' WHERE id = $1", [local.id]);
-    const { rows: [group] } = await database.pool.query<{ id: string }>(
-      "INSERT INTO groups (owner_id, name) VALUES ($1, 'Group <1>') RETURNING id", [reader.id],
+    const { rows: [group, empty] } = await database.pool.query<{ id: string }>(
+      "INSERT INTO groups (owner_id, name) VALUES ($1, 'Group <1>'), ($1, 'Empty group') RETURNING id", [reader.id],
     );
     await database.pool.query("INSERT INTO group_books (group_id, book_id) VALUES ($1, $2)", [group.id, book.id]);
     const { rows: [grouped, shared] } = await database.pool.query<{ id: string }>(
@@ -96,15 +96,35 @@ test("my bookmarks group placements without duplicating cards", {
       [grouped.id, shared.id, book.id, group.id],
     );
     const token = createSessionToken(reader.id, sessionSecret);
-    const page = await app.inject({ url: "/my-bookmarks", headers: { cookie: `dl_session=${token}` } });
+    const headers = { cookie: `dl_session=${token}` };
+    const open = (url: string) => app.inject({ url, headers });
+    const page = await open("/my-bookmarks");
     assert.equal(page.statusCode, 200);
-    const sections = page.body.match(/<section class="bookmark-list-section"[\s\S]*?<\/section>/g) ?? [];
-    assert.equal(sections.length, 3);
-    assert.match(sections[0], /В книге<\/h2>[\s\S]*?Only in the book/);
-    assert.match(sections[1], /Группа «Group &lt;1&gt;»<\/h2>[\s\S]*?Only in the group/);
-    assert.match(sections[2], /В нескольких местах<\/h2>[\s\S]*?Shared bookmark/);
-    assert.match(sections[2], /Открыть в читалке[\s\S]*?Открыть в группе «Group &lt;1&gt;»/);
-    assert.equal(page.body.match(/Shared bookmark/g)?.length, 1);
+    assert.match(page.body, /href="\/my-bookmarks\/local"[\s\S]*?Общие закладки[\s\S]*?Закладок: 2/);
+    assert.ok(page.body.includes(`href="/my-bookmarks/${group.id}"`));
+    assert.match(page.body, /Group &lt;1&gt;/);
+    assert.doesNotMatch(page.body, /Only in the book|Only in the group|Shared bookmark/);
+
+    const localPage = await open("/my-bookmarks/local");
+    assert.match(localPage.body, /Only in the book/);
+    assert.match(localPage.body, /Shared bookmark/);
+    assert.doesNotMatch(localPage.body, /Only in the group|Открыть в группе/);
+    const groupedPage = await open(`/my-bookmarks/${group.id}`);
+    assert.match(groupedPage.body, /Only in the group/);
+    assert.doesNotMatch(groupedPage.body, /Only in the book|Открыть в читалке/);
+    assert.equal(groupedPage.body.match(/Shared bookmark/g)?.length, 1);
+    assert.ok(groupedPage.body.includes(`&amp;groupId=${group.id}`));
+    assert.match((await open(`/my-bookmarks/${empty.id}`)).body, /Закладок пока нет/);
+    assert.equal((await open("/my-bookmarks/missing")).statusCode, 404);
+
+    const removed = await app.inject({
+      method: "POST",
+      url: `/my-bookmarks/${group.id}/${grouped.id}/delete`,
+      headers: { ...headers, "content-type": "application/x-www-form-urlencoded" },
+      payload: `_csrf=${csrfTokenForSession(token, sessionSecret)}`,
+    });
+    assert.equal(removed.headers.location, `/my-bookmarks/${group.id}`);
+    assert.doesNotMatch((await open(removed.headers.location!)).body, /Only in the group/);
   } finally {
     await app.close();
     await database.close();

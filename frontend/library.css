@@ -104,11 +104,11 @@ h1, h2, p { margin-top: 0; }
 .group-form .primary-button { justify-self: start; }
 .group-list-section { margin-top: 22px; }
 .group-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
-.bookmark-list-section + .bookmark-list-section { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
-.bookmark-list-section h2 { margin: 0 0 12px; font-size: 1rem; overflow-wrap: anywhere; }
-.bookmark-list-section > .group-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); }
-.bookmark-list-section .group-actions { margin-bottom: 12px; }
-.bookmark-list-section .text-button { max-width: 100%; overflow-wrap: anywhere; }
+.bookmark-folders { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); }
+.bookmark-folder { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 12px; }
+.bookmark-folder:hover { background: var(--warm); border-color: #d3d3d5; }
+.bookmark-folder > :not(.bookmark-folder-arrow) { grid-column: 1; }
+.bookmark-folder > .bookmark-folder-arrow { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 1.25rem; }
 .group-card { min-width: 0; }
 .group-card-link { display: block; font-size: .95rem; overflow-wrap: anywhere; }
 .groups-page .page-heading h1, .groups-page .page-description, .group-book-list .book-meta { overflow-wrap: anywhere; }
