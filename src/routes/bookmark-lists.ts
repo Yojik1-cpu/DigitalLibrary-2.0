@@ -20,9 +20,11 @@ type BookmarkRow = {
   description: string | null;
   placements: Placement[];
 };
-type PageParams = { bookId?: string };
+type PageParams = { bookId?: string; folder?: string };
 const template = new URL("../../views/bookmarks.html", import.meta.url);
 const notFound = { status: 404, error: "Not found" } as const;
+const myBookmarksPath = "/my-bookmarks";
+const localFolderTitle = "Общие закладки";
 
 export async function listBookmarks(
   database: Queryable,
@@ -96,64 +98,75 @@ export function bookmarkListMarkup(
   }).join("")}</ul>`;
 }
 
-function listPath(bookId?: string) {
-  return bookId ? `/books/${bookId}/bookmarks` : "/my-bookmarks";
+function listPath({ bookId, folder }: PageParams) {
+  if (bookId) return `/books/${bookId}/bookmarks`;
+  return folder ? `${myBookmarksPath}/${folder}` : myBookmarksPath;
 }
 
-function groupedBookmarkListMarkup(bookmarks: readonly BookmarkRow[], csrfToken: string) {
-  const base = listPath();
-  if (!bookmarks.length) return bookmarkListMarkup(bookmarks, base, csrfToken);
-
-  const local: BookmarkRow[] = [];
-  const shared: BookmarkRow[] = [];
-  const groups = new Map<string, { heading: string; bookmarks: BookmarkRow[] }>();
+function bookmarkFoldersMarkup(bookmarks: readonly BookmarkRow[], groups: { id: string; name: string }[]) {
+  const counts = new Map<string, number>();
   for (const bookmark of bookmarks) {
-    const [placement] = bookmark.placements;
-    if (bookmark.placements.length > 1) {
-      shared.push(bookmark);
-    } else if (placement.groupId === null) {
-      local.push(bookmark);
-    } else {
-      const group = groups.get(placement.groupId) ?? { heading: `Группа «${placement.label}»`, bookmarks: [] };
-      group.bookmarks.push(bookmark);
-      groups.set(placement.groupId, group);
+    for (const placement of bookmark.placements) {
+      const folder = placement.groupId ?? "local";
+      counts.set(folder, (counts.get(folder) ?? 0) + 1);
     }
   }
 
-  const sections = [
-    { heading: "В книге", bookmarks: local },
-    ...[...groups.values()].sort((a, b) => a.heading.localeCompare(b.heading, "ru")),
-    { heading: "В нескольких местах", bookmarks: shared },
-  ];
-  return sections.filter(section => section.bookmarks.length).map((section, index) => `
-    <section class="bookmark-list-section" aria-labelledby="bookmark-section-${index}">
-      <h2 id="bookmark-section-${index}">${escapeHtml(section.heading)}</h2>
-      ${bookmarkListMarkup(section.bookmarks, base, csrfToken)}
-    </section>`).join("");
+  return `<ul class="group-grid bookmark-folders">${[{ id: "local", name: localFolderTitle }, ...groups].map(group => `
+    <li><a class="group-card bookmark-folder" href="${escapeHtml(listPath({ folder: group.id }))}">
+      <strong class="group-card-link">${escapeHtml(group.name)}</strong>
+      <span>Закладок: ${counts.get(group.id) ?? 0}</span>
+      <span class="bookmark-folder-arrow" aria-hidden="true">›</span>
+    </a></li>`).join("")}</ul>`;
 }
 
 export function registerBookmarkListRoutes(app: FastifyInstance, options: Options): void {
-  for (const url of ["/my-bookmarks", "/books/:bookId/bookmarks"]) {
+  for (const url of [myBookmarksPath, `${myBookmarksPath}/:folder`, "/books/:bookId/bookmarks"]) {
     app.get<{ Params: PageParams }>(url, async (request, reply) => {
       const access = await requireBookmarkReader(request, options);
       if (isHttpError(access)) return access.status === 401 ? reply.redirect("/login") : deny(reply, access);
-      const { bookId } = request.params;
-      let bookTitle: string | undefined;
+      const { bookId, folder } = request.params;
+      const readerId = access.user.id;
+      let heading = "Мои закладки";
+      let back = "";
       if (bookId !== undefined) {
         if (!validBookmarkId(bookId)) return deny(reply, notFound);
         const { rows } = await options.database.query<{ title: string }>("SELECT title FROM books WHERE id = $1", [bookId]);
         if (!rows[0]) return deny(reply, notFound);
-        bookTitle = rows[0].title;
+        heading = `Закладки · ${rows[0].title}`;
+        back = `<a class="text-button group-back" href="/books/${bookId}">К карточке книги</a>`;
+      } else if (folder !== undefined) {
+        heading = localFolderTitle;
+        if (folder !== "local") {
+          if (!validBookmarkId(folder)) return deny(reply, notFound);
+          const { rows } = await options.database.query<{ name: string }>(
+            "SELECT name FROM groups WHERE id = $1 AND owner_id = $2", [folder, readerId],
+          );
+          if (!rows[0]) return deny(reply, notFound);
+          heading = rows[0].name;
+        }
+        back = `<a class="text-button group-back" href="${myBookmarksPath}">Все разделы закладок</a>`;
       }
 
-      const bookmarks = await listBookmarks(options.database, access.user.id, { bookId });
-      const csrf = csrfTokenForSession(access.sessionToken, options.sessionSecret);
-      const heading = bookTitle ? `Закладки · ${bookTitle}` : "Мои закладки";
-      const back = bookId ? `<a class="text-button group-back" href="/books/${bookId}">К карточке книги</a>` : "";
+      const groupId = folder === "local" ? undefined : folder;
+      const bookmarks = await listBookmarks(options.database, readerId, { bookId, groupId });
+      let list: string;
+      if (bookId === undefined && folder === undefined) {
+        const { rows } = await options.database.query<{ id: string; name: string }>(
+          "SELECT id, name FROM groups WHERE owner_id = $1 ORDER BY name, id", [readerId],
+        );
+        list = bookmarkFoldersMarkup(bookmarks, rows);
+      } else {
+        const inFolder = folder === undefined ? bookmarks : bookmarks.flatMap(bookmark => {
+          const placements = bookmark.placements.filter(placement => placement.groupId === (groupId ?? null));
+          return placements.length ? [{ ...bookmark, placements }] : [];
+        });
+        const csrf = csrfTokenForSession(access.sessionToken, options.sessionSecret);
+        list = bookmarkListMarkup(inFolder, listPath(request.params), csrf);
+      }
+
       const page = renderApplicationPage(await readFile(template, "utf8"), { heading }, access.user.role,
         bookId ? "catalog" : "my-bookmarks");
-      const list = bookId ? bookmarkListMarkup(bookmarks, listPath(bookId), csrf)
-        : groupedBookmarkListMarkup(bookmarks, csrf);
       return reply.type("text/html; charset=utf-8").header("Cache-Control", "no-store")
         .send(page.replace("<!--BOOKMARKS-->", () => back + list));
     });
@@ -161,12 +174,13 @@ export function registerBookmarkListRoutes(app: FastifyInstance, options: Option
     app.post<{ Params: PageParams & { bookmarkId: string } }>(`${url}/:bookmarkId/delete`, async (request, reply) => {
       const access = await requireBookmarkReader(request, options);
       if (isHttpError(access)) return deny(reply, access);
-      const { bookId, bookmarkId } = request.params;
-      if (!validBookmarkId(bookmarkId) || (bookId !== undefined && !validBookmarkId(bookId))) {
+      const { bookId, bookmarkId, folder } = request.params;
+      if (!validBookmarkId(bookmarkId) || (bookId !== undefined && !validBookmarkId(bookId))
+        || (folder !== undefined && folder !== "local" && !validBookmarkId(folder))) {
         return deny(reply, notFound);
       }
       const error = await deleteBookmark(options.database, bookmarkId, access.user.id, bookId);
-      return error ? deny(reply, error) : reply.redirect(listPath(bookId), 303);
+      return error ? deny(reply, error) : reply.redirect(listPath(request.params), 303);
     });
   }
 }
