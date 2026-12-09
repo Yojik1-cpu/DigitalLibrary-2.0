@@ -8,6 +8,8 @@ type Props = {
   offset: number;
   content: RefObject<HTMLElement | null>;
   onTurn: (offset: number) => void;
+  onBoundary?: (direction: "previous" | "next") => void;
+  onLastPageMeasured?: (sectionId: string, offset: number) => void;
 };
 
 const styles = `
@@ -20,7 +22,7 @@ const styles = `
   .reader-window[data-columns] img { max-width: 100%; max-height: var(--page-height); object-fit: contain; break-inside: avoid; }
 `;
 
-export function ReaderViewport({ section, offset, content, onTurn }: Props) {
+export function ReaderViewport({ section, offset, content, onTurn, onBoundary, onLastPageMeasured }: Props) {
   const viewport = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(1.15);
   const [pages, setPages] = useState<SectionPages | null>(null);
@@ -59,6 +61,7 @@ export function ReaderViewport({ section, offset, content, onTurn }: Props) {
       }
       continuous = !next;
       setPages(next);
+      onLastPageMeasured?.(section.id, next?.starts.at(-1) ?? section.plainText.length);
     }
     function schedule() {
       if (active && !frame) frame = requestAnimationFrame(layout);
@@ -83,7 +86,7 @@ export function ReaderViewport({ section, offset, content, onTurn }: Props) {
       document.fonts.removeEventListener("loadingdone", schedule);
       document.fonts.removeEventListener("loadingerror", schedule);
     };
-  }, [section, content, size]);
+  }, [section, content, size, onLastPageMeasured]);
 
   return <>
     <style>{styles}</style>
@@ -95,10 +98,11 @@ export function ReaderViewport({ section, offset, content, onTurn }: Props) {
         aria-label={section.title ?? "Текст книги"} dangerouslySetInnerHTML={html} />
     </div>
     {pages && <nav aria-label="Страницы раздела" className="reader-actions">
-      <button type="button" disabled={page === 0} onClick={() => onTurn(pages.starts[page - 1])}>Назад</button>
+      <button type="button" disabled={page === 0 && !(section.previousSectionId && onBoundary)}
+        onClick={() => page > 0 ? onTurn(pages.starts[page - 1]) : onBoundary?.("previous")}>Назад</button>
       <span aria-live="polite">Страница {page + 1} из {pages.starts.length}</span>
-      <button type="button" disabled={page + 1 >= pages.starts.length}
-        onClick={() => onTurn(pages.starts[page + 1])}>Вперёд</button>
+      <button type="button" disabled={page + 1 >= pages.starts.length && !(section.nextSectionId && onBoundary)}
+        onClick={() => page + 1 < pages.starts.length ? onTurn(pages.starts[page + 1]) : onBoundary?.("next")}>Вперёд</button>
     </nav>}
   </>;
 }
