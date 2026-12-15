@@ -7,10 +7,11 @@ import { createSessionToken } from "../src/auth.js";
 import { buildApp } from "../src/app.js";
 import { migrate } from "../db/migrate.js";
 import { csrfTokenForSession } from "../src/http/forms.js";
-import { parseEpub } from "../src/import/epub-parser.js";
+import { parseBook } from "../src/import/book-parser.js";
 import { uploadLimits } from "../src/import/limits.js";
 import { createTestDatabase } from "./database.js";
 import { buildZip, epubWithToc, sampleEpub } from "./fixtures/epub-builder.js";
+import { sampleFb2 } from "./fixtures/fb2-builder.js";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const sessionSecret = "book-upload-test-secret";
@@ -64,7 +65,7 @@ function reviewPayload(
 }
 
 test(
-  "EPUB upload previews server-side drafts and only explicit save creates a book",
+  "EPUB and FB2 uploads preview server-side drafts and only explicit save creates a book",
   { skip: !databaseUrl ? "TEST_DATABASE_URL is not set" : false },
   async () => {
     const database = await createTestDatabase();
@@ -130,11 +131,13 @@ test(
       assert.match(librarianPage.body, /name="_csrf"/);
       assert.match(librarianPage.body, /32 МБ/);
       assert.doesNotMatch(librarianPage.body, /оригинальный архив не хранится/);
-      assert.match(librarianPage.body, /Проверить EPUB/);
+      assert.match(librarianPage.body, /accept="[^"]*\.fb2/);
+      assert.match(librarianPage.body, /Проверить книгу/);
 
       const files: MultipartFile[] = [
         { filename: "sample.epub", bytes: sampleEpub() },
         { filename: "chapters.epub", bytes: epubWithToc("nav") },
+        { filename: "letter.fb2", bytes: sampleFb2() },
       ];
       if (attachmentPath) {
         files.push({
@@ -144,14 +147,14 @@ test(
       }
 
       for (const [index, file] of files.entries()) {
-        const parsedFile = await parseEpub(
+        const parsedFile = await parseBook(
           file.filename,
           Buffer.from(file.bytes),
           uploadLimits,
         );
         assert.ok(parsedFile.ok);
         if (!parsedFile.ok) {
-          throw new Error("Expected EPUB fixture to parse");
+          throw new Error("Expected book fixture to parse");
         }
         const expectedImages = new Map<
           string,
@@ -204,6 +207,10 @@ test(
         assert.match(preview.body, /Проверьте метаданные книги/);
         assert.match(preview.body, /Сохранить книгу/);
         assert.match(preview.body, /Разделов: <strong>\d+<\/strong>/);
+        if (file.filename === "letter.fb2") {
+          assert.match(preview.body, /name="title" value="Letter"/);
+          assert.match(preview.body, /Содержание[\s\S]*One[\s\S]*Two/);
+        }
         if (index === 0) {
           assert.match(preview.body, /name="title" value="Sample"/);
         }
@@ -355,6 +362,14 @@ test(
         const bookId = bookUrl.split("/").pop();
         assert.ok(bookId);
         assert.equal((await database.pool.query("SELECT 1 FROM book_search_index")).rowCount, jobsBefore + 2);
+        const jobs = await database.pool.query(
+          "SELECT kind, status FROM book_search_index WHERE book_id = $1 ORDER BY kind",
+          [bookId],
+        );
+        assert.deepEqual(jobs.rows, [
+          { kind: "metadata", status: "pending" },
+          { kind: "text", status: "pending" },
+        ]);
 
         const books = await database.pool.query<{
           title: string;
@@ -382,6 +397,17 @@ test(
         assert.equal(card.statusCode, 200);
         assert.ok(card.body.includes(changedMetadata.title));
         assert.doesNotMatch(card.body, /<script>alert/);
+        if (file.filename === "letter.fb2") {
+          const toc = await database.pool.query(
+            `SELECT t.title, t.depth, s.ordinal, t.text_offset FROM toc t
+             JOIN sections s ON s.id = t.section_id WHERE t.book_id = $1 ORDER BY t.ordinal`,
+            [bookId],
+          );
+          assert.deepEqual(toc.rows, [
+            { title: "One", depth: 0, ordinal: 1, text_offset: 0 },
+            { title: "Two", depth: 1, ordinal: 2, text_offset: 0 },
+          ]);
+        }
 
         if (index === 1) {
           const { rows } = await database.pool.query(
@@ -498,7 +524,21 @@ test(
         payload: invalid.body,
       });
       assert.equal(invalidUpload.statusCode, 400);
-      assert.match(invalidUpload.body, /не является EPUB-книгой/);
+      assert.match(invalidUpload.body, /Выберите книгу в формате EPUB или FB2/);
+
+      const damaged = multipartPayload(csrfToken, {
+        filename: "damaged.fb2",
+        bytes: sampleFb2().subarray(0, -20),
+      });
+      const damagedUpload = await app.inject({
+        method: "POST",
+        url: "/manage-books/upload",
+        headers: { cookie: librarianCookie, "content-type": damaged.contentType },
+        payload: damaged.body,
+      });
+      assert.equal(damagedUpload.statusCode, 400);
+      assert.match(damagedUpload.body, /Не удалось прочитать книгу\. Проверьте файл и его размер/);
+      assert.equal((await database.pool.query("SELECT 1 FROM book_upload_drafts")).rowCount, 0);
 
       const oversized = multipartPayload(csrfToken, {
         filename: "sample.epub",

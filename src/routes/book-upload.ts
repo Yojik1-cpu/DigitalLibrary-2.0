@@ -18,7 +18,7 @@ import type { Role } from "../auth.js";
 import type { BookDeleteDatabase } from "./book-delete.js";
 import { deny, isHttpError, requireRole, requireUser } from "../http/access.js";
 import { csrfTokenForSession, rejectCookieMutation } from "../http/forms.js";
-import { parseEpub } from "../import/epub-parser.js";
+import { parseBook } from "../import/book-parser.js";
 import { uploadLimits, type UploadLimits } from "../import/limits.js";
 import { renderApplicationPage } from "../page.js";
 import { escapeHtml } from "../views.js";
@@ -234,7 +234,7 @@ async function unavailableDraftPage(
       role,
       sessionToken,
       options,
-      "Предварительный просмотр истёк или больше не доступен. Загрузите EPUB ещё раз.",
+      "Предварительный просмотр истёк или больше не доступен. Загрузите книгу ещё раз.",
     ),
   );
 }
@@ -295,7 +295,7 @@ async function readUpload(
     return {
       ok: false,
       status: 400,
-      message: "Выберите файл EPUB для загрузки.",
+      message: "Выберите книгу в формате EPUB или FB2.",
     };
   }
 
@@ -391,14 +391,14 @@ async function readUpload(
     return {
       ok: false,
       status: 400,
-      message: "Выберите один непустой файл EPUB.",
+      message: "Выберите один непустой файл книги.",
     };
   }
   return { ok: true, file: { filename, bytes } };
 }
 
 function bookDraftFrom(
-  book: Extract<Awaited<ReturnType<typeof parseEpub>>, { ok: true }>["book"],
+  book: Extract<Awaited<ReturnType<typeof parseBook>>, { ok: true }>["book"],
 ): BookDraft {
   const title = book.title.trim();
   const parsedYear = Number.parseInt(book.year, 10);
@@ -476,7 +476,7 @@ export function registerBookUploadRoutes(
     }
     const database = draftDatabase(options);
     if (!database) {
-      request.log.error("EPUB upload requires a transactional database pool");
+      request.log.error("Book upload requires a transactional database pool");
       reply.type("text/html; charset=utf-8");
       return reply.code(500).send(
         await uploadPage(
@@ -507,7 +507,7 @@ export function registerBookUploadRoutes(
         );
     }
 
-    const parsed = await parseEpub(
+    const parsed = await parseBook(
       upload.file.filename,
       upload.file.bytes,
       options.uploadLimits ?? uploadLimits,
@@ -520,8 +520,8 @@ export function registerBookUploadRoutes(
           access.sessionToken,
           options,
           parsed.error === "format"
-            ? "Файл не является EPUB-книгой."
-            : "Не удалось прочитать EPUB. Проверьте целостность и размер файла.",
+            ? "Выберите книгу в формате EPUB или FB2."
+            : "Не удалось прочитать книгу. Проверьте файл и его размер.",
         ),
       );
     }
@@ -534,14 +534,14 @@ export function registerBookUploadRoutes(
       );
       return reply.code(303).redirect(`/manage-books/review/${draftId}`);
     } catch (error) {
-      request.log.error({ err: error }, "Failed to store parsed EPUB draft");
+      request.log.error({ err: error }, "Failed to store parsed book draft");
       reply.type("text/html; charset=utf-8");
       return reply.code(500).send(
         await uploadPage(
           librarian.role,
           access.sessionToken,
           options,
-          "Не удалось подготовить EPUB к проверке. Попробуйте позже.",
+          "Не удалось подготовить книгу к проверке. Попробуйте позже.",
         ),
       );
     }
@@ -560,7 +560,7 @@ export function registerBookUploadRoutes(
       }
       const database = draftDatabase(options);
       if (!database) {
-        throw new Error("EPUB review requires a transactional database pool");
+        throw new Error("Book review requires a transactional database pool");
       }
       const { draftId } = request.params;
       if (!validDraftId(draftId)) {
@@ -610,7 +610,7 @@ export function registerBookUploadRoutes(
       }
       const database = draftDatabase(options);
       if (!database) {
-        throw new Error("EPUB review requires a transactional database pool");
+        throw new Error("Book review requires a transactional database pool");
       }
       const { draftId } = request.params;
       if (!validDraftId(draftId)) {
@@ -694,11 +694,11 @@ export function registerBookUploadRoutes(
               options,
               preview,
               form.fields,
-              "В EPUB недостаточно читаемого содержимого для сохранения книги.",
+              "В файле недостаточно читаемого содержимого для сохранения книги.",
             ),
           );
         }
-        request.log.error({ err: error }, "Failed to save reviewed EPUB");
+        request.log.error({ err: error }, "Failed to save reviewed book");
         reply.type("text/html; charset=utf-8");
         return reply.code(500).send(
           await reviewPage(
@@ -727,7 +727,7 @@ export function registerBookUploadRoutes(
       }
       const database = draftDatabase(options);
       if (!database) {
-        throw new Error("EPUB review requires a transactional database pool");
+        throw new Error("Book review requires a transactional database pool");
       }
       const { draftId } = request.params;
       if (!validDraftId(draftId)) {
