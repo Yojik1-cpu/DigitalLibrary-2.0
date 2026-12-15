@@ -135,12 +135,23 @@ const imageTypes = new Map([
   ["image/webp", { extension: "webp", signature: /^RIFF[\s\S]{4}WEBP/ }],
 ]);
 
+// Some FB2 archives recompress JPEGs as WebP without updating the binary's MIME type.
+function imageType(mime: string, data: Buffer) {
+  const declared = imageTypes.get(mime);
+  if (mime !== "image/jpeg" || data.length < 20 || data.readUInt32LE(4) + 8 !== data.length) return declared;
+  const size = data.readUInt32LE(16);
+  if (size > 0 && size <= data.length - 20 && /^VP8[ LX]$/.test(data.toString("latin1", 12, 16))) {
+    return imageTypes.get("image/webp");
+  }
+  return declared;
+}
+
 function decodeImage(part: Part, remaining: number) {
   const mime = part[":@"]?.["@_content-type"] ?? "";
-  const type = imageTypes.get(mime.toLowerCase());
   const encoded = text(part).replace(/\s/g, "");
   const data = Buffer.from(encoded, "base64");
   if (data.length > remaining || data.toString("base64") !== encoded) throw Error("Invalid FB2 binary");
+  const type = imageType(mime.toLowerCase(), data);
   if (!type?.signature.test(data.subarray(0, 12).toString("latin1"))) throw Error("Invalid FB2 image");
   return { data, extension: type.extension };
 }

@@ -106,6 +106,31 @@ test("keeps local images and inline emphasis, excludes remote and executable con
   assert.equal(parsed(Buffer.from(scoped)).sections[0].images.length, 1);
 });
 
+test("keeps WebP images mislabeled as JPEG without accepting other mismatches", () => {
+  const webp = Buffer.from("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA", "base64");
+  function withImage(data: Buffer, mime = "image/jpeg") {
+    return Buffer.from(xml.replace("image/png", mime).replace(/iVBOR\S+/, data.toString("base64")));
+  }
+  const section = parsed(withImage(webp)).sections[0];
+  assert.equal(section.images[0].mediaType, "image/webp");
+  assert.deepEqual(section.images[0].content, webp);
+  assert.match(section.safeHtml, /src="images\/image-1\.webp"/);
+  assert.equal(parseFb2(withImage(webp, "image/png")).ok, false);
+  const wrongLength = Buffer.from(webp);
+  wrongLength.writeUInt32LE(webp.length, 4);
+  assert.equal(parseFb2(withImage(wrongLength)).ok, false);
+  const malformed = Buffer.from(webp);
+  malformed.write("JUNK", 12);
+  assert.equal(parseFb2(withImage(malformed)).ok, false);
+  const empty = Buffer.from(webp);
+  empty.writeUInt32LE(0, 16);
+  assert.equal(parseFb2(withImage(empty)).ok, false);
+  const truncated = Buffer.from(webp.subarray(0, -2));
+  assert.equal(parseFb2(withImage(truncated)).ok, false);
+  truncated.writeUInt32LE(truncated.length - 8, 4);
+  assert.equal(parseFb2(withImage(truncated)).ok, false);
+});
+
 test("allows a novel larger than the EPUB XML limit but enforces file and binary limits", () => {
   const large = Buffer.from(xml.replace("End.", "a".repeat(uploadLimits.maxXmlBytes + 1)));
   assert.ok(parsed(large).sections[1].plainText.length > uploadLimits.maxXmlBytes);
