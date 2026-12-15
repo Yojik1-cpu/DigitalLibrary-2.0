@@ -35,7 +35,8 @@ test("reader content returns one section, its neighbours and local images withou
     const url = `/api/books/${book.id}`;
     const metadata = await app.inject({ url: `${url}/content`, headers });
     assert.equal(metadata.statusCode, 200);
-    assert.deepEqual(metadata.json(), { firstSectionId: first.id, role: "reader" });
+    assert.deepEqual(metadata.json(), { firstSectionId: first.id, role: "reader", readerId: reader.id, searchAvailability: "unavailable" });
+    assert.equal(metadata.headers["cache-control"], "no-store");
     const response = await app.inject({ url: `${url}/sections/${first.id}`, headers });
     assert.equal(response.statusCode, 200);
     const section = response.json();
@@ -47,6 +48,17 @@ test("reader content returns one section, its neighbours and local images withou
     assert.ok(section.safeHtml.includes(`src="${url}/images/${imageUrl}"`));
     const image = await app.inject({ url: `${url}/images/${imageUrl}`, headers });
     assert.equal(image.statusCode, 200);
+    const { rows: [group] } = await database.pool.query(
+      "INSERT INTO groups(owner_id,name) VALUES ($1,'Читаю') RETURNING id", [reader.id],
+    );
+    await database.pool.query("INSERT INTO group_books(group_id, book_id) VALUES ($1,$2)", [group.id, book.id]);
+    const grouped = `${url}/images/${imageUrl}?groupId=${group.id}`;
+    assert.equal((await app.inject({ url: grouped, headers })).statusCode, 200);
+    const { rows: [otherReader] } = await database.pool.query(
+      "INSERT INTO users(login,password_hash,role) VALUES ('other','unused','reader') RETURNING id",
+    );
+    const otherHeaders = { cookie: `dl_session=${createSessionToken(otherReader.id, sessionSecret)}` };
+    assert.equal((await app.inject({ url: grouped, headers: otherHeaders })).statusCode, 404);
     assert.deepEqual(image.rawPayload, contents.images[0].content);
     assert.equal(image.headers["content-type"], "image/png");
 

@@ -1,21 +1,28 @@
 import { Worker } from "node:worker_threads";
 import type { WorkerReply } from "./worker.js";
 
-export type QueueEmbeddingResult =
-  | WorkerReply
-  | { status: "timeout" | "overloaded" | "closed" };
+import type { EmbeddingResult, EmbeddingBatchResult } from "./types.js";
+import type { OllamaConfig } from "./ollama.js";
+
+type QueueFailure = { status: "timeout" | "overloaded" | "closed" | "worker-error" };
+export type QueueEmbeddingResult = EmbeddingResult | QueueFailure;
+export type QueueBatchResult = EmbeddingBatchResult | QueueFailure;
+type Reply = WorkerReply | QueueFailure;
 
 type QueueOptions = {
   maxQueued?: number;
   timeoutMs?: number;
   adapterUrl?: URL;
+  batchTimeoutMs?: number;
+  maxInteractive?: number;
+  ollama?: OllamaConfig;
 };
 
 type Job = {
-  text: string;
+  input: string | readonly string[];
   deadline: number;
   timer: NodeJS.Timeout;
-  resolve: (result: QueueEmbeddingResult) => void;
+  resolve: (result: Reply) => void;
 };
 
 function workerEntry(): URL {
@@ -35,38 +42,58 @@ export class EmbeddingQueue {
   private readonly maxQueued: number;
   private readonly timeoutMs: number;
   private readonly adapterUrl?: string;
-  private readonly pending: Job[] = [];
+  private readonly ollama?: OllamaConfig;
+  private readonly batchTimeoutMs: number;
+  private readonly maxInteractive: number;
+  private readonly interactive: Job[] = [];
+  private readonly background: Job[] = [];
+  private consecutive = 0;
   private active?: Job;
   private worker?: Worker;
   private retiring?: Promise<void>;
   private closing?: Promise<void>;
 
-  constructor({ maxQueued = 16, timeoutMs = 3_000, adapterUrl }: QueueOptions = {}) {
+  constructor({ maxQueued = 16, timeoutMs = 3_000, adapterUrl, ollama,
+    batchTimeoutMs = timeoutMs, maxInteractive = 8 }: QueueOptions = {}) {
     if (!Number.isSafeInteger(maxQueued) || maxQueued < 0 ||
-      !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647) {
+      !Number.isSafeInteger(maxInteractive) || maxInteractive < 1 ||
+      [timeoutMs, batchTimeoutMs].some(ms => !Number.isSafeInteger(ms) || ms < 1 || ms > 2_147_483_647)) {
       throw new RangeError("Invalid embedding queue limits");
     }
     this.maxQueued = maxQueued;
     this.timeoutMs = timeoutMs;
     this.adapterUrl = adapterUrl?.href;
+    this.ollama = ollama;
+    this.batchTimeoutMs = batchTimeoutMs;
+    this.maxInteractive = maxInteractive;
   }
 
-  embed(text: string): Promise<QueueEmbeddingResult> {
-    if (this.closing) {
-      return Promise.resolve({ status: "closed" });
-    }
-    if ((this.active || this.retiring) && this.pending.length >= this.maxQueued) {
+  async embed(text: string): Promise<QueueEmbeddingResult> {
+    const result = await this.enqueue(text);
+    return "vectors" in result ? { status: "worker-error" } : result;
+  }
+
+  async embedBatch(input: readonly string[]): Promise<QueueBatchResult> {
+    const result = await this.enqueue(input);
+    return "vector" in result ? { status: "worker-error" } : result;
+  }
+
+  private enqueue(input: Job["input"]): Promise<Reply> {
+    if (this.closing) return Promise.resolve({ status: "closed" });
+    const batch = typeof input !== "string";
+    const waiting = this.interactive.length + this.background.length;
+    if ((this.active || this.retiring) && waiting >= this.maxQueued - (batch ? 1 : 0)) {
       return Promise.resolve({ status: "overloaded" });
     }
-
-    return new Promise((resolve) => {
+    const timeout = batch ? this.batchTimeoutMs : this.timeoutMs;
+    return new Promise(resolve => {
       const job: Job = {
-        text,
-        deadline: performance.now() + this.timeoutMs,
-        timer: setTimeout(() => this.expire(job), this.timeoutMs),
+        input,
+        deadline: performance.now() + timeout,
+        timer: setTimeout(() => this.expire(job), timeout),
         resolve,
       };
-      this.pending.push(job);
+      (batch ? this.background : this.interactive).push(job);
       this.pump();
     });
   }
@@ -75,7 +102,7 @@ export class EmbeddingQueue {
     if (!this.closing) {
       this.closing = this.worker ? this.retire(this.worker) : this.retiring ?? Promise.resolve();
       this.completeActive({ status: "closed" });
-      for (const job of this.pending.splice(0)) {
+      for (const job of [...this.interactive.splice(0), ...this.background.splice(0)]) {
         this.complete(job, { status: "closed" });
       }
     }
@@ -84,7 +111,8 @@ export class EmbeddingQueue {
 
   private pump(): void {
     while (!this.active && !this.retiring && !this.closing) {
-      const job = this.pending.shift();
+      const yieldToBatch = this.background.length && this.consecutive >= this.maxInteractive;
+      const job = yieldToBatch ? this.background.shift() : this.interactive.shift() ?? this.background.shift();
       if (!job) {
         return;
       }
@@ -96,7 +124,7 @@ export class EmbeddingQueue {
       this.active = job;
       try {
         const worker = this.worker ?? this.startWorker();
-        worker.postMessage(job.text);
+        worker.postMessage(job.input);
       } catch {
         if (this.worker) {
           this.retire(this.worker);
@@ -108,7 +136,7 @@ export class EmbeddingQueue {
 
   private startWorker(): Worker {
     const worker = new Worker(workerEntry(), {
-      workerData: { adapterUrl: this.adapterUrl },
+      workerData: { adapterUrl: this.adapterUrl, ollama: this.ollama },
       execArgv: [],
     });
     this.worker = worker;
@@ -145,9 +173,10 @@ export class EmbeddingQueue {
       return;
     }
 
-    const index = this.pending.indexOf(job);
+    const pending = typeof job.input === "string" ? this.interactive : this.background;
+    const index = pending.indexOf(job);
     if (index !== -1) {
-      this.pending.splice(index, 1);
+      pending.splice(index, 1);
       this.complete(job, { status: "timeout" });
     }
   }
@@ -163,15 +192,16 @@ export class EmbeddingQueue {
     return retiring;
   }
 
-  private completeActive(result: QueueEmbeddingResult): void {
+  private completeActive(result: Reply): void {
     const job = this.active;
     this.active = undefined;
     if (job) {
+      this.consecutive = typeof job.input === "string" && this.background.length ? this.consecutive + 1 : 0;
       this.complete(job, result);
     }
   }
 
-  private complete(job: Job, result: QueueEmbeddingResult): void {
+  private complete(job: Job, result: Reply): void {
     clearTimeout(job.timer);
     job.resolve(result);
   }

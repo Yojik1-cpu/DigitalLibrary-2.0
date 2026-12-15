@@ -10,7 +10,7 @@ import { csrfTokenForSession } from "../src/http/forms.js";
 import { parseEpub } from "../src/import/epub-parser.js";
 import { uploadLimits } from "../src/import/limits.js";
 import { createTestDatabase } from "./database.js";
-import { buildZip, sampleEpub } from "./fixtures/epub-builder.js";
+import { buildZip, epubWithToc, sampleEpub } from "./fixtures/epub-builder.js";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const sessionSecret = "book-upload-test-secret";
@@ -134,6 +134,7 @@ test(
 
       const files: MultipartFile[] = [
         { filename: "sample.epub", bytes: sampleEpub() },
+        { filename: "chapters.epub", bytes: epubWithToc("nav") },
       ];
       if (attachmentPath) {
         files.push({
@@ -162,6 +163,7 @@ test(
           }
         }
 
+        const jobsBefore = (await database.pool.query("SELECT 1 FROM book_search_index")).rowCount!;
         const booksBeforeParse = await database.pool.query<{ count: string }>(
           "SELECT count(*) AS count FROM books",
         );
@@ -183,6 +185,7 @@ test(
         );
         const draftId = reviewUrl.split("/").pop();
         assert.ok(draftId);
+        assert.equal((await database.pool.query("SELECT 1 FROM book_search_index")).rowCount, jobsBefore);
 
         const booksAfterParse = await database.pool.query<{ count: string }>(
           "SELECT count(*) AS count FROM books",
@@ -203,6 +206,11 @@ test(
         assert.match(preview.body, /Разделов: <strong>\d+<\/strong>/);
         if (index === 0) {
           assert.match(preview.body, /name="title" value="Sample"/);
+        }
+
+        if (index === 1) {
+          assert.match(preview.body, /Разделов: <strong>1<\/strong>/);
+          assert.match(preview.body, /Содержание[\s\S]*Глава[\s\S]*Подраздел/);
         }
 
         const foreignPreview = await app.inject({
@@ -346,6 +354,7 @@ test(
         const bookUrl = saved.headers.location ?? "";
         const bookId = bookUrl.split("/").pop();
         assert.ok(bookId);
+        assert.equal((await database.pool.query("SELECT 1 FROM book_search_index")).rowCount, jobsBefore + 2);
 
         const books = await database.pool.query<{
           title: string;
@@ -373,6 +382,20 @@ test(
         assert.equal(card.statusCode, 200);
         assert.ok(card.body.includes(changedMetadata.title));
         assert.doesNotMatch(card.body, /<script>alert/);
+
+        if (index === 1) {
+          const { rows } = await database.pool.query(
+            "SELECT section_id, ordinal, text_offset, depth FROM toc WHERE book_id = $1 ORDER BY ordinal",
+            [bookId],
+          );
+          const sectionId = rows[0].section_id;
+          const secondOffset = "Пролог 📚 Глава ".length;
+          assert.deepEqual(rows, [
+            { section_id: sectionId, ordinal: 1, text_offset: "Пролог 📚 ".length, depth: 0 },
+            { section_id: sectionId, ordinal: 2, text_offset: secondOffset, depth: 1 },
+          ]);
+          assert.ok(card.body.includes(`/reader/${bookId}?sectionId=${sectionId}&amp;offset=${secondOffset}`));
+        }
 
         const storedSections = await database.pool.query<{
           ordinal: number;
@@ -530,6 +553,7 @@ test(
          WHERE draft_id = $1 AND ordinal = 1`,
         [brokenId],
       );
+      const jobsBeforeFailure = (await database.pool.query("SELECT 1 FROM book_search_index")).rowCount;
       const beforeBrokenSave = await database.pool.query<{ count: string }>(
         "SELECT count(*) AS count FROM books",
       );
@@ -557,6 +581,7 @@ test(
         afterBrokenSave.rows[0].count,
         beforeBrokenSave.rows[0].count,
       );
+      assert.equal((await database.pool.query("SELECT 1 FROM book_search_index")).rowCount, jobsBeforeFailure);
       const invalidCancel = await app.inject({
         method: "POST",
         url: `${brokenUrl}/cancel`,
@@ -603,6 +628,7 @@ test(
         payload: new URLSearchParams({ _csrf: csrfToken }).toString(),
       });
       assert.equal(cancelCsrf.statusCode, 303);
+      assert.equal((await database.pool.query("SELECT 1 FROM book_search_index")).rowCount, jobsBeforeFailure);
       assert.equal(cancelCsrf.headers.location, "/manage-books/upload");
 
       const expiredUpload = multipartPayload(csrfToken, {

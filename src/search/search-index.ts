@@ -1,0 +1,207 @@
+import { randomUUID } from "node:crypto";
+import type { Pool, PoolClient } from "pg";
+import type { Queryable } from "../auth.js";
+import type { PassageHit } from "../contracts/search.js";
+import type { CatalogBook, lexicalSet } from "./catalog.js";
+import { catalogTokens } from "./split-query.js";
+import type { EmbeddingProfile, SearchProfile } from "../embedding/profile.js";
+import { isValidBatch } from "../embedding/types.js";
+import { textVersion } from "./lexical.js";
+
+export type Kind = "text" | "metadata";
+type Status = "pending" | "ready" | "failed" | "unavailable";
+type State = { kind: Kind; status: Status; revision: string; profile: string | null; dimensions: number | null; attempts: number };
+export type IndexJob = State & { bookId: string; leaseToken: string };
+export type Input = { text: string; fingerprint: string; sectionId?: string; start?: number };
+
+export async function schedule(client: PoolClient, bookId: string): Promise<void> {
+  await client.query(
+    `INSERT INTO book_search_index (book_id,kind) VALUES ($1,'text'),($1,'metadata')
+     ON CONFLICT (book_id,kind) DO NOTHING`, [bookId],
+  );
+}
+
+// A profile change invalidates both kinds, including a previous owner's lease.
+// Recovery is explicit so an unavailable model cannot cause a retry loop.
+async function reconcile(pool: Pool, profile: EmbeddingProfile, recover: boolean) {
+  await pool.query(
+    `UPDATE book_search_index SET
+       revision=revision+1, status='pending', attempts=0, next_attempt_at=NULL,
+       lease_until=NULL, lease_token=NULL,
+       embedding=CASE WHEN profile=$1 THEN embedding END,
+       fingerprint=CASE WHEN profile=$1 THEN fingerprint END, profile=$1, dimensions=$2
+     WHERE (profile IS NOT NULL AND profile<>$1)
+        OR ($3 AND status IN ('failed','unavailable'))`,
+    [profile.id, profile.ollama.dimensions, recover],
+  );
+}
+
+export async function resumeIncomplete(pool: Pool, profile: EmbeddingProfile) {
+  await reconcile(pool, profile, true);
+}
+
+export async function claimNextJob(pool: Pool, kind?: Kind, profile?: EmbeddingProfile): Promise<IndexJob | null> {
+  if (profile) await reconcile(pool, profile, false);
+  const { rows } = await pool.query<IndexJob>(
+    `WITH picked AS (
+       SELECT book_id,kind FROM book_search_index
+       WHERE status='pending' AND ($1::text IS NULL OR kind=$1)
+         AND (next_attempt_at IS NULL OR next_attempt_at<=now())
+         AND (lease_until IS NULL OR lease_until<now())
+       ORDER BY next_attempt_at NULLS FIRST,book_id,kind FOR UPDATE SKIP LOCKED LIMIT 1
+     )
+     UPDATE book_search_index j SET lease_token=$2,lease_until=clock_timestamp()+interval '2 minutes',
+       fingerprint=CASE WHEN $3::text IS NULL OR j.profile=$3 THEN j.fingerprint END,
+       profile=coalesce($3,j.profile),dimensions=coalesce($4,j.dimensions)
+     FROM picked p WHERE (j.book_id,j.kind)=(p.book_id,p.kind)
+     RETURNING j.book_id AS "bookId",j.kind,j.status,j.revision,j.profile,j.dimensions,j.attempts,j.lease_token AS "leaseToken"`,
+    [kind ?? null, randomUUID(), profile?.id ?? null, profile?.ollama.dimensions ?? null],
+  );
+  return rows[0] ?? null;
+}
+
+function identity(job: IndexJob) {
+  return [job.bookId, job.kind, job.revision, job.profile, job.leaseToken];
+}
+
+const owned = `book_id=$1 AND kind=$2 AND revision=$3 AND profile IS NOT DISTINCT FROM $4
+  AND lease_token=$5 AND lease_until>clock_timestamp() AND status='pending'`;
+
+// Model I/O must happen outside this short transaction.
+export async function withJob(pool: Pick<Pool, "connect">, job: IndexJob, write: (client: PoolClient) => Promise<boolean>) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const book = await client.query("SELECT id FROM books WHERE id=$1 FOR KEY SHARE", [job.bookId]);
+    const valid = book.rowCount &&
+      (await client.query(`SELECT 1 FROM book_search_index WHERE ${owned} FOR UPDATE`, identity(job))).rowCount;
+    const saved = valid && await write(client) &&
+      (await client.query(`UPDATE book_search_index SET lease_until=clock_timestamp()+interval '2 minutes'
+        WHERE ${owned}`, identity(job))).rowCount;
+    await client.query(saved ? "COMMIT" : "ROLLBACK");
+    return Boolean(saved);
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally { client.release(); }
+}
+
+export async function saveBatch(pool: Pool, job: IndexJob, inputs: Input[], vectors: readonly (readonly number[])[]) {
+  if (!job.profile || !job.dimensions || !isValidBatch(vectors, inputs.length, job.dimensions) ||
+      inputs.some(input => textVersion(input.text) !== input.fingerprint)) return false;
+  return withJob(pool, job, async client => {
+    if (job.kind === "metadata") {
+      if (inputs.length !== 1) return false;
+      const result = await client.query(
+        `UPDATE book_search_index SET embedding=$2::vector
+         WHERE book_id=$1 AND kind='metadata' AND fingerprint=$3`,
+        [job.bookId, JSON.stringify(vectors[0]), inputs[0].fingerprint],
+      );
+      return result.rowCount === 1;
+    }
+    const payload = inputs.map((input, i) => ({ ...input, vector: JSON.stringify(vectors[i]) }));
+    const result = await client.query(
+      `UPDATE search_fragments f SET embedding=b.vector::vector
+       FROM jsonb_to_recordset($2::jsonb) b("sectionId" bigint,start integer,text text,fingerprint text,vector text)
+       WHERE f.book_id=$1 AND f.section_id=b."sectionId" AND f.start_offset=b.start
+         AND f.fingerprint=b.fingerprint AND f.excerpt=b.text AND f.profile=$3 AND f.dimensions=$4
+         AND f.embedding IS NULL`,
+      [job.bookId, JSON.stringify(payload), job.profile, job.dimensions],
+    );
+    return result.rowCount === inputs.length;
+  });
+}
+
+export async function finishJob(
+  pool: Pool, job: IndexJob, status: Status, retry?: "error" | "overloaded",
+): Promise<boolean> {
+  const attempts = retry === "error" ? job.attempts + 1 : job.attempts;
+  const next = retry === "error" && attempts >= 3 ? "failed" : status;
+  const delay = retry === "overloaded" ? 1 : retry && next === "pending" ? 2 ** (attempts - 1) : null;
+  const result = await pool.query(
+    `UPDATE book_search_index j SET status=$6, attempts=$7,
+       next_attempt_at=clock_timestamp()+$8::int * interval '1 second',lease_token=NULL,lease_until=NULL
+     WHERE ${owned} AND ($6<>'ready' OR (profile IS NOT NULL AND fingerprint IS NOT NULL AND
+       CASE WHEN kind='metadata' THEN embedding IS NOT NULL ELSE NOT EXISTS (
+         SELECT 1 FROM search_fragments f WHERE f.book_id=j.book_id AND
+           (f.embedding IS NULL OR f.profile IS DISTINCT FROM j.profile OR f.dimensions IS DISTINCT FROM j.dimensions)
+       ) END))`,
+    [...identity(job), next, attempts, delay],
+  );
+  return result.rowCount === 1;
+}
+
+export async function getBookIndexState(pool: Queryable, bookId: string) {
+  const { rows } = await pool.query<State & { hasText: boolean }>(
+    `SELECT kind,status,revision,profile,dimensions,attempts,
+       EXISTS (SELECT 1 FROM sections WHERE book_id=$1 AND plain_text ~ '[^[:space:]]') AS "hasText"
+     FROM book_search_index WHERE book_id=$1`, [bookId],
+  );
+  return { text: rows.find(row => row.kind === "text"), metadata: rows.find(row => row.kind === "metadata"),
+    hasText: rows[0]?.hasText ?? false };
+}
+
+type FastSet = Awaited<ReturnType<typeof lexicalSet>>;
+export type RankedBook = CatalogBook & { distance: number };
+
+// Materialize compatible rows first. PostgreSQL may otherwise evaluate <=> before the dimension filter.
+const eligibleText = `SELECT f.book_id,f.section_id,f.start_offset,f.end_offset,f.embedding
+  FROM search_fragments f JOIN book_search_index j ON j.book_id=f.book_id AND j.kind='text'
+  WHERE j.status='ready' AND j.profile=$4 AND j.dimensions=$5 AND f.profile=$4 AND f.dimensions=$5
+    AND f.embedding IS NOT NULL AND vector_dims(f.embedding)=$5`;
+
+export async function selectNearestBooks(
+  database: Queryable, vector: readonly number[], profile: SearchProfile, limit: number, query: string, fast?: FastSet,
+) {
+  const exclude = fast ? fast.sql.replace(/\$(\d+)/g, (_, n) => "$" + (Number(n) + 6)) : "SELECT NULL::bigint AS id WHERE false";
+  const { rows } = await database.query<RankedBook>(
+    `WITH fast AS MATERIALIZED (${exclude}), eligible AS MATERIALIZED (
+       ${eligibleText}
+       UNION ALL SELECT book_id,NULL,NULL,NULL,embedding FROM book_search_index
+       WHERE kind='metadata' AND status='ready' AND profile=$4 AND dimensions=$5
+         AND embedding IS NOT NULL AND vector_dims(embedding)=$5
+     ), scored AS MATERIALIZED (
+       SELECT e.*, e.embedding <=> $1::vector AS d FROM eligible e
+       WHERE NOT EXISTS (SELECT 1 FROM fast WHERE fast.id=e.book_id)
+     ), best AS (
+       SELECT book_id,min(d) AS distance FROM scored WHERE d<=$2 GROUP BY book_id
+       ORDER BY distance,book_id LIMIT $3
+     )
+     SELECT b.id,b.title,b.author,b.year,best.distance,
+       CASE WHEN s.id IS NOT NULL THEN json_build_object(
+         'position',json_build_object('sectionId',s.id::text,'offset',p.start_offset),
+         'endOffset',p.end_offset,'version',encode(sha256(convert_to(s.plain_text,'UTF8')),'hex')) END AS passage
+     FROM best JOIN books b ON b.id=best.book_id
+     LEFT JOIN LATERAL (
+       SELECT section_id,start_offset,end_offset FROM scored
+       WHERE book_id=b.id AND section_id IS NOT NULL AND d<=$2
+       ORDER BY d,section_id,start_offset LIMIT 1
+     ) p ON true LEFT JOIN sections s ON s.id=p.section_id AND s.book_id=b.id
+     ORDER BY best.distance - CASE WHEN EXISTS (
+       SELECT 1 FROM catalog_terms WHERE book_id=b.id AND field='author' AND token=ANY($6::text[])
+     ) THEN 0.015 ELSE 0 END,b.id`,
+    [JSON.stringify(vector), profile.maxDistance, Math.min(limit, profile.candidates), profile.id, profile.dimensions,
+      catalogTokens(query), ...fast?.values ?? []],
+  );
+  return rows.map(({ passage, ...book }) => passage ? { ...book, passage } : book) as RankedBook[];
+}
+
+export async function selectNearest(
+  database: Queryable, bookId: string, vector: readonly number[], profile: SearchProfile, limit: number,
+) {
+  const { rows } = await database.query<PassageHit>(
+    `WITH eligible AS MATERIALIZED (${eligibleText} AND f.book_id=$6),
+     best AS (
+       SELECT e.*, e.embedding <=> $1::vector AS distance FROM eligible e
+     )
+     SELECT s.book_id AS "bookId", coalesce(s.title,'Раздел '||s.ordinal) AS chapter,
+       json_build_object('sectionId',s.id::text,'offset',b.start_offset) AS position,
+       b.end_offset AS "endOffset", encode(sha256(convert_to(s.plain_text,'UTF8')),'hex') AS version,
+       left(f.excerpt,210) AS snippet,'semantic' AS match
+     FROM best b JOIN sections s ON s.id=b.section_id
+     JOIN search_fragments f ON (f.book_id,f.section_id,f.start_offset)=(b.book_id,b.section_id,b.start_offset)
+     WHERE b.distance<=$2 ORDER BY b.distance,s.ordinal,b.start_offset LIMIT $3`,
+    [JSON.stringify(vector), profile.maxDistance, Math.min(limit, profile.candidates), profile.id, profile.dimensions, bookId],
+  );
+  return rows;
+}

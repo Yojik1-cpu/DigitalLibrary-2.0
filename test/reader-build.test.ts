@@ -39,11 +39,21 @@ test("direct reader link serves the entry from the real Vite build", async (t) =
   assert.match(shell.body, /href="\/assets\/library\.css"/);
   assert.match(shell.body, /src="\/assets\/library\.js"/);
 
+  assert.match(shell.body, /id="reader-search-actions"/);
+  assert.match(shell.body, /id="reader-font"/);
+  assert.match(shell.body, /id="reader-bookmark-actions"/);
+  assert.match(shell.body, /action="\/" method="get"[^>]*>[\s\S]*?Каталог[\s\S]*?name="q"/);
+
   const build = path.resolve("dist/reader");
   const manifest = JSON.parse(await readFile(path.join(build, ".vite/manifest.json"), "utf8"));
   const entry = manifest["index.html"];
   assert.equal(entry.isEntry, true);
   assert.match(entry.file, /^assets\/[\w.-]+-[\w-]+\.js$/);
+  const css = "/reader-assets/" + entry.css[0];
+  assert.ok(shell.body.includes(`href="${css}"`));
+  const style = await app.inject({ url: css });
+  assert.equal(style.statusCode, 200);
+  assert.match(style.body, /fragment-panel/);
   const url = "/reader-assets/" + entry.file;
   assert.ok(shell.body.includes(`src="${url}"`));
   const js = await app.inject({ url });

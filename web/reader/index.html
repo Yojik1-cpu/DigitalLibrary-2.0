@@ -8,16 +8,7 @@
     <style>
       .reader-page { background: #fafaf9; }
       .reader-header { position: sticky; inset-block-start: 0; z-index: 3; }
-      .reader-main { width: min(46rem, calc(100% - 2rem)); margin-inline: auto; padding-block: 1.5rem 2rem; }
-      .reader-back { margin-bottom: 1.25rem; }
-      .reader-back a { text-decoration: underline; text-underline-offset: .2em; }
-      .reader-title { font: 500 clamp(2rem, 5vw, 3.25rem)/1.15 Georgia, serif; overflow-wrap: anywhere; }
-      .reader-content { font: 1.15rem/1.65 Georgia, serif; overflow-wrap: anywhere; }
-      .reader-content img { max-width: 100%; height: auto; }
-      .reader-actions { display: flex; gap: .75rem; flex-wrap: wrap; margin-top: 2rem; }
-      .reader-main button { padding: .5rem .75rem; font: inherit; }
       .reader-bookmark-slot:empty { display: none; }
-      .reader-header .topbar { gap: .5rem clamp(.5rem, 2vw, 1.5rem); }
       .reader-bookmark-trigger {
         inline-size: 2rem; block-size: 2rem; display: grid; place-items: center; padding: 0;
         border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--ink);
@@ -53,7 +44,19 @@
     <header class="site-header reader-header">
       <div class="topbar">
         <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span>Digital Library</span></a>
+        <form id="reader-catalog" action="/" method="get" role="search" aria-label="Поиск книг">
+          <label for="catalog-query">Каталог</label>
+          <input id="catalog-query" type="search" name="q" placeholder="Название или автор…" autocomplete="off">
+          <button type="submit" aria-label="Найти книги">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/>
+            </svg>
+          </button>
+        </form>
         <nav class="site-navigation" aria-label="Главная навигация">{{navigation}}</nav>
+        <div id="reader-font"></div>
+        <div id="reader-search-actions"></div>
         <div id="reader-bookmark-actions" class="reader-bookmark-slot"></div>
         {{account}}
       </div>

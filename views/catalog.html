@@ -7,39 +7,71 @@
     <link rel="stylesheet" href="/assets/library.css">
     <script src="/assets/library.js" defer></script>
   </head>
-  <body>
+  <body class="catalog-page" data-mode="{{mode}}">
+    <a class="catalog-skip" href="#catalog">Перейти к книгам</a>
     <header class="site-header">
       <div class="topbar">
-        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span>Digital Library</span></a>
-        <nav class="site-navigation" aria-label="Main navigation">{{navigation}}</nav>
+        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span translate="no">Digital Library</span></a>
+        <div data-search-slot></div>
+        <nav class="site-navigation" aria-label="Основное меню">{{navigation}}</nav>
         {{account}}
       </div>
     </header>
-    <main class="page">
-      <section class="page-heading">
-        <div>
-          <p class="eyebrow">Коллекция библиотеки</p>
-          <h1>Каталог</h1>
-        </div>
-        <div class="catalog-tools">
-          <span class="sort-label">Сортировка</span>
-          <nav class="sort-options" aria-label="Sort books">
-            <a class="{{alphabeticalClass}}" aria-current="{{alphabeticalCurrent}}" href="{{alphabeticalHref}}">По названию</a>
-            <a class="{{popularityClass}}" aria-current="{{popularityCurrent}}" href="{{popularityHref}}">Популярные</a>
-          </nav>
-        </div>
-      </section>
-      <form class="catalog-search" action="/" method="get" role="search">
-        <label for="catalog-query">Поиск книг</label>
-        <div class="catalog-search-controls">
-          <input id="catalog-query" name="q" type="search" value="{{searchQuery}}" placeholder="Название, автор или описание">
-          <input name="sort" type="hidden" value="{{searchSort}}">
-          <button class="primary-button" type="submit">Найти</button>
-        </div>
+    <main class="page" id="catalog" data-reader="{{readerId}}" data-sort="{{sort}}" data-revision="{{revision}}">
+      <div class="page-heading">
+        <h1>Каталог</h1>
+        <nav class="sort-options" aria-label="Сортировка книг">
+          <a data-order="relevance" aria-current="{{relevanceCurrent}}" href="{{relevanceHref}}">По релевантности</a>
+          <a data-order="alphabetical" aria-current="{{alphabeticalCurrent}}" href="{{alphabeticalHref}}">По названию</a>
+        </nav>
+      </div>
+      <form class="catalog-search" action="/" method="get" role="search" aria-label="Поиск книг">
+        <label for="catalog-query">Каталог</label>
+        <input id="catalog-query" name="q" type="search" value="{{searchQuery}}" autocomplete="off" placeholder="Название, автор или описание…">
+        <button type="submit" aria-label="Найти книги">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+          <span>Найти</span>
+        </button>
       </form>
-      <section aria-label="Books in the catalog">
-        {{books}}
+      <section data-catalog-shelf data-page="{{page}}" data-size="{{size}}" data-total="{{count}}" aria-labelledby="matches">
+        <div class="catalog-section-head">
+          <h2 id="matches" tabindex="-1">{{sectionName}} <span>{{count}}</span></h2>
+          <a class="shelf-jump" href="#meaning" hidden>По смыслу ↓ <span></span></a>
+          <label class="catalog-size" hidden>На странице
+            <select name="rows" autocomplete="off">
+              <option value="1">1 ряд</option>
+              <option value="2">2 ряда</option>
+              <option value="4">4 ряда</option>
+              <option value="8">8 рядов</option>
+            </select>
+          </label>
+        </div>
+        <div data-books><!-- shelf --></div>
       </section>
+      <p class="search-notice" role="status" data-search-notice></p>
+      <section data-semantic-shelf hidden aria-labelledby="meaning">
+        <h2 tabindex="-1" id="meaning">По смыслу</h2>
+        <div class="catalog-section-head">
+          <span data-count></span>
+          <label class="catalog-size" hidden>На странице
+            <select name="semanticRows" autocomplete="off">
+              <option value="1">1 ряд</option>
+              <option value="2">2 ряда</option>
+              <option value="4">4 ряда</option>
+              <option value="8">8 рядов</option>
+            </select>
+          </label>
+        </div>
+        <div data-books></div>
+        <a class="shelf-jump" href="#matches">↑ К совпадениям</a>
+      </section>
+      <p class="catalog-sr" role="status" data-catalog-status></p>
     </main>
+    <dialog class="book-modal" data-book-modal aria-label="Карточка книги">
+      <button class="close-book" type="button" aria-label="Закрыть карточку" autofocus>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+      <div data-modal-content></div>
+    </dialog>
   </body>
 </html>

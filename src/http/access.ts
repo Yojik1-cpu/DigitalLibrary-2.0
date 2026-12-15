@@ -91,3 +91,30 @@ export function requireOwner(user: User, ownerId: string | null): User | HttpErr
   }
   return user;
 }
+
+export function validId(id: string): boolean {
+  return /^[1-9]\d{0,18}$/.test(id) && (id.length < 19 || id <= "9223372036854775807");
+}
+
+export async function readerAccess(
+  request: CookieRequest & { params: { bookId: string }; query: { groupId?: string } },
+  options: { database: Queryable; sessionSecret: string },
+) {
+  const notFound = { status: 404, error: "Book content not found" } as const;
+  const access = await requireUser(request, options);
+  if (isHttpError(access)) return access;
+  const { bookId } = request.params;
+  if (!validId(bookId)) return notFound;
+  const { groupId } = request.query;
+  if (groupId !== undefined) {
+    if (typeof groupId !== "string" || !validId(groupId)) return notFound;
+    const membership = await options.database.query(
+      `SELECT 1 FROM group_books AS membership
+       JOIN groups AS g ON g.id = membership.group_id
+       WHERE membership.book_id = $1 AND g.id = $2 AND g.owner_id = $3`,
+      [bookId, groupId, access.user.id],
+    );
+    if (!membership.rowCount) return notFound;
+  }
+  return access;
+}

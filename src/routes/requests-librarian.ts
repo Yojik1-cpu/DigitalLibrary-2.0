@@ -29,6 +29,19 @@ type RequestStatusRow = {
   book_id: string | null;
 };
 
+type BookSearchParams = {
+  requestId?: string;
+  bookQuery?: string;
+};
+
+type BookSearch = {
+  requestId: string;
+  query: string;
+  books: readonly { id: string; title: string }[];
+};
+
+const bookSearchLabel = "Название или ID запрашиваемой книги";
+
 const templatePath = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../../views/requests.html",
@@ -79,23 +92,63 @@ function emptyListMarkup(view: RequestView): string {
   return `<div class="empty-state"><span class="empty-icon" aria-hidden="true">□</span><strong>${content[0]}</strong><p>${content[1]}</p></div>`;
 }
 
-function fulfillmentForm(
+async function findRequestedBooks(
+  database: Queryable,
+  query: string,
+): Promise<BookSearch["books"]> {
+  if (!query) {
+    return [];
+  }
+  const { rows } = await database.query<{ id: string; title: string }>(
+    `SELECT id, title FROM books
+     WHERE id = $2::bigint OR strpos(lower(title), lower($1)) > 0
+     ORDER BY (id = $2::bigint) DESC NULLS LAST, lower(title), id
+     LIMIT 12`,
+    [query, normalizeBookId(query.replace(/^#/, ""))],
+  );
+  return rows;
+}
+
+function fulfillmentControls(
   requestId: string,
   csrfToken: string,
+  search?: BookSearch,
 ): string {
-  const bookIdInput = `book-id-${escapeHtml(requestId)}`;
-  return `<form class="fulfillment-form" method="post" action="/requests/${escapeHtml(requestId)}/fulfill">
-    <input type="hidden" name="_csrf" value="${escapeHtml(csrfToken)}">
-    <label class="sr-only" for="${bookIdInput}">ID добавленной книги</label>
-    <input id="${bookIdInput}" class="book-id-input" type="number" min="1" step="1" inputmode="numeric" name="book_id" required placeholder="ID добавленной книги">
-    <button class="decision-button accept" type="submit">Отправить ссылку</button>
-  </form>`;
+  const safeRequestId = escapeHtml(requestId);
+  const books = search?.books ?? [];
+  const options = books.map(({ id, title }) =>
+    `<option value="${escapeHtml(id)}">${escapeHtml(title)} · ID ${escapeHtml(id)}</option>`,
+  ).join("");
+  const prompt = books.length > 1 ? '<option value="">Выберите книгу</option>' : "";
+  const message = search && books.length === 0
+    ? search.query ? "Книги не найдены." : "Введите название или ID книги."
+    : "";
+
+  return `<div class="fulfillment-picker" data-book-picker>
+    <form class="fulfillment-form" method="get" action="/requests#request-${safeRequestId}">
+      <input type="hidden" name="status" value="in_progress">
+      <input type="hidden" name="requestId" value="${safeRequestId}">
+      <div class="fulfillment-search">
+        <input class="fulfillment-input" type="search" name="bookQuery" required autocomplete="off"
+          aria-label="${bookSearchLabel}" placeholder="${bookSearchLabel}" value="${escapeHtml(search?.query ?? "")}">
+        <div class="fulfillment-options" id="book-options-${safeRequestId}" role="listbox" aria-label="Найденные книги" hidden></div>
+      </div>
+      <button class="decision-button reject" type="submit">Найти</button>
+    </form>
+    <p class="form-help" role="status">${message}</p>
+    <form class="fulfillment-form" method="post" action="/requests/${safeRequestId}/fulfill"${books.length === 0 ? " hidden" : ""}>
+      <input type="hidden" name="_csrf" value="${escapeHtml(csrfToken)}">
+      <select class="fulfillment-input" name="book_id" aria-label="Книга для отправки" required>${prompt}${options}</select>
+      <button class="decision-button accept" type="submit">Отправить ссылку</button>
+    </form>
+  </div>`;
 }
 
 function requestListMarkup(
   requests: readonly LibrarianRequest[],
   view: RequestView,
   csrfToken: string,
+  search?: BookSearch,
 ): string {
   if (requests.length === 0) {
     return emptyListMarkup(view);
@@ -126,9 +179,9 @@ function requestListMarkup(
                 </form>
               </div>`
             : view === "in_progress"
-              ? fulfillmentForm(request.id, csrfToken)
+              ? fulfillmentControls(request.id, csrfToken, search?.requestId === request.id ? search : undefined)
               : `<div class="request-closed"><span class="request-status" data-status="${escapeHtml(request.status)}">${statusLabel(request.status)}</span>${closedBook}</div>`;
-        return `<li>
+        return `<li id="request-${escapeHtml(request.id)}">
           <div class="request-book cover-${coverVariant}" aria-hidden="true">▤</div>
           <div class="request-info"><span class="request-status" data-status="${escapeHtml(request.status)}">${statusLabel(request.status)}</span><p class="request-message">${escapeHtml(request.message)}</p></div>
           ${actions}
@@ -149,6 +202,7 @@ async function requestsPage(
   options: LibrarianRequestsRouteOptions,
   sessionToken: string,
   view: RequestView,
+  searchParams: BookSearchParams,
 ): Promise<string> {
   const requestQuery =
     view === "pending"
@@ -172,15 +226,15 @@ async function requestsPage(
            WHERE requests.status IN ('rejected', 'fulfilled')
            ORDER BY requests.created_at DESC, requests.id DESC`;
   const result = await options.database.query<LibrarianRequest>(requestQuery);
+  const selectedRequest = view === "in_progress" && typeof searchParams.bookQuery === "string"
+    ? result.rows.find(({ id }) => id === searchParams.requestId)
+    : undefined;
+  const query = selectedRequest ? searchParams.bookQuery?.trim() ?? "" : "";
+  const search = selectedRequest
+    ? { requestId: selectedRequest.id, query, books: await findRequestedBooks(options.database, query) }
+    : undefined;
   const template = await readFile(templatePath, "utf8");
-  const populatedTemplate = template.replace(
-    "{{requests}}",
-    requestListMarkup(
-      result.rows,
-      view,
-      csrfTokenForSession(sessionToken, options.sessionSecret),
-    ),
-  );
+  const requestListPlaceholder = "<!-- request-list -->";
   const selected = (tab: RequestView) => ({
     className: tab === view ? "active" : "",
     current: tab === view ? "page" : "false",
@@ -202,7 +256,7 @@ async function requestsPage(
         : "История решений";
 
   return renderApplicationPage(
-    populatedTemplate,
+    template.replace("{{requests}}", requestListPlaceholder),
     {
       requestHeading: heading,
       requestEyebrow: eyebrow,
@@ -215,6 +269,14 @@ async function requestsPage(
     },
     "librarian",
     "requests",
+  ).replace(
+    requestListPlaceholder,
+    () => requestListMarkup(
+      result.rows,
+      view,
+      csrfTokenForSession(sessionToken, options.sessionSecret),
+      search,
+    ),
   );
 }
 
@@ -222,7 +284,22 @@ export function registerLibrarianRequestsRoutes(
   app: FastifyInstance,
   options: LibrarianRequestsRouteOptions,
 ): void {
-  app.get<{ Querystring: { status?: string } }>(
+  app.get<{ Querystring: { q?: string } }>("/requests/books", async (request, reply) => {
+    const access = await requireUser(request, options);
+    if (isHttpError(access)) {
+      return deny(reply, access);
+    }
+    const librarian = requireRole(access.user, "librarian");
+    if (isHttpError(librarian)) {
+      return deny(reply, librarian);
+    }
+
+    const query = typeof request.query.q === "string" ? request.query.q.trim() : "";
+    reply.header("Cache-Control", "no-store");
+    return findRequestedBooks(options.database, query);
+  });
+
+  app.get<{ Querystring: BookSearchParams & { status?: string } }>(
     "/requests",
     async (request, reply) => {
       const access = await requireUser(request, options);
@@ -240,6 +317,7 @@ export function registerLibrarianRequestsRoutes(
         options,
         access.sessionToken,
         normalizeView(request.query.status),
+        request.query,
       );
     },
   );

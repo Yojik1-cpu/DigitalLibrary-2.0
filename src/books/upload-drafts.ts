@@ -16,6 +16,7 @@ export type BookUploadDraftPreview = BookUploadDraftMetadata & {
   id: string;
   sectionCount: number;
   imageCount: number;
+  toc: { title: string; depth: number }[];
 };
 
 type DraftMetadataRow = BookUploadDraftMetadata & {
@@ -106,14 +107,16 @@ export async function createBookUploadDraft(
     for (const [index, entry] of draft.toc.entries()) {
       await client.query(
         `INSERT INTO book_upload_draft_toc
-           (draft_id, section_ordinal, ordinal, title, anchor)
-         VALUES ($1, $2, $3, $4, $5)`,
+           (draft_id, section_ordinal, ordinal, title, anchor, text_offset, depth)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
         [
           id,
           entry.sectionOrdinal,
           index + 1,
           entry.title,
           entry.anchor,
+          entry.offset ?? 0,
+          entry.depth ?? 0,
         ],
       );
     }
@@ -154,8 +157,13 @@ export async function findBookUploadDraft(
     if (!row) {
       return null;
     }
+    const toc = await client.query<BookUploadDraftPreview["toc"][number]>(
+      "SELECT title, depth FROM book_upload_draft_toc WHERE draft_id = $1 ORDER BY ordinal",
+      [id],
+    );
     return {
       id: row.id,
+      toc: toc.rows,
       title: row.title,
       author: row.author,
       year: row.year,
@@ -229,7 +237,7 @@ export async function saveBookUploadDraft(
       [id],
     );
     const toc = await client.query<BookDraft["toc"][number]>(
-      `SELECT section_ordinal AS "sectionOrdinal", title, anchor
+      `SELECT section_ordinal AS "sectionOrdinal", title, anchor, text_offset AS "offset", depth
        FROM book_upload_draft_toc
        WHERE draft_id = $1
        ORDER BY ordinal`,

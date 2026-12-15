@@ -52,6 +52,8 @@ class ResourceCache<T> {
 export class ContentCache {
   private sections = new ResourceCache<ReaderSection>(4 * 1024 * 1024, 5);
   private images = new ResourceCache<string>(8 * 1024 * 1024, 32);
+  private versionRequest = new AbortController();
+  private readerId?: string;
   private generation = 0;
 
   constructor(private api: string, private query: string) {}
@@ -60,17 +62,27 @@ export class ContentCache {
     const result = await fetch(this.api + "/content" + this.query, { signal, cache: "no-store" });
     if ([401, 403, 404].includes(result.status)) throw new BookUnavailable();
     if (!result.ok) throw new Error("Не удалось проверить доступность книги.");
-    return result.json();
+    const book: ReaderBook = await result.json();
+    signal.throwIfAborted();
+    if (this.readerId && this.readerId !== book.readerId) throw new BookUnavailable();
+    this.readerId = book.readerId;
+    return book;
   }
 
-  async section(id: string): Promise<ReaderSection> {
+  async section(id: string, version?: string): Promise<ReaderSection> {
     const generation = this.generation;
-    const source = await this.sections.get(id, async signal => {
-      const response = await fetch(this.api + "/sections/" + encodeURIComponent(id) + this.query, { signal });
+    const read = async (signal: AbortSignal) => {
+      const params = new URLSearchParams(this.query);
+      if (version) params.set("version", version);
+      const response = await fetch(this.api + "/sections/" + encodeURIComponent(id) +
+        (params.size ? "?" + params : ""), { signal });
+      if (response.status === 409) throw new Error("Текст изменился. Повторите поиск.");
       if (!response.ok) throw new Error("Не удалось загрузить раздел.");
       const raw = await response.text();
       return { value: JSON.parse(raw) as ReaderSection, bytes: raw.length * 2 };
-    });
+    };
+    // A selected search result must be checked against the current server text, even on a cache hit.
+    const source = version ? (await read(this.versionRequest.signal)).value : await this.sections.get(id, read);
     if (!source.safeHtml.includes("<img")) return source;
     // Template contents are inert: parsing the source does not initiate a second image request.
     const template = document.createElement("template");
@@ -80,7 +92,7 @@ export class ContentCache {
       const url = img.getAttribute("src")!;
       if (!url.startsWith(this.api + "/images/")) continue;
       const data = await this.images.get(url, async signal => {
-        const response = await fetch(url, { signal });
+        const response = await fetch(url + this.query, { signal });
         if (response.status === 404) return { value: "", bytes: 0 };
         if (!response.ok) throw new Error("Не удалось загрузить иллюстрацию.");
         const blob = await response.blob();
@@ -100,6 +112,8 @@ export class ContentCache {
 
   clear() {
     this.generation++;
+    this.versionRequest.abort();
+    this.versionRequest = new AbortController();
     this.sections.clear();
     this.images.clear();
   }

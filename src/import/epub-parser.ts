@@ -1,6 +1,7 @@
 import { XMLParser } from "fast-xml-parser";
 import { cleanSectionHtml, type LocalImage } from "./epub-content.js";
 import { loadEpub } from "./epub-container.js";
+import { readContents, type ParsedTocEntry, type SectionPositions } from "./epub-toc.js";
 import { uploadLimits, type UploadLimits } from "./limits.js";
 import { plainTextFromXhtml } from "./epub-text.js";
 
@@ -20,6 +21,7 @@ export type ParsedBook = {
   description: string;
   tags: string[];
   sections: ParsedSection[];
+  toc: ParsedTocEntry[];
 };
 
 export type ParsedEpub =
@@ -55,7 +57,7 @@ function textValues(value: unknown): string[] {
   return items.map((item) => textValue(item)).filter((item) => item.length > 0);
 }
 
-function metadataFrom(opf: Buffer): Omit<ParsedBook, "sections"> | "read" {
+function metadataFrom(opf: Buffer): Omit<ParsedBook, "sections" | "toc"> | "read" {
   let parsed: unknown;
   try {
     parsed = xmlParser.parse(opf.toString("utf8"));
@@ -104,6 +106,7 @@ export async function parseEpub(
   }
 
   const sections: ParsedSection[] = [];
+  const positions = new Map<string, SectionPositions>();
   for (const item of loaded.spine) {
     const xhtml = loaded.files.get(item.href);
     if (!xhtml) {
@@ -117,6 +120,9 @@ export async function parseEpub(
     if (!cleaned.plainText) {
       return { ok: false, error: "read" };
     }
+    if (!positions.has(item.href)) {
+      positions.set(item.href, { ordinal: sections.length + 1, anchors: cleaned.anchors });
+    }
     sections.push({
       id: item.id,
       href: item.href,
@@ -126,7 +132,16 @@ export async function parseEpub(
       images: cleaned.images,
     });
   }
-  return { ok: true, book: { ...metadata, sections } };
+  const toc = readContents(loaded, positions, limits);
+  if (toc === "read") return { ok: false, error: "read" };
+  if (toc.length === 0) {
+    for (const [index, section] of sections.entries()) {
+      if (section.title) {
+        toc.push({ sectionOrdinal: index + 1, title: section.title, anchor: null, offset: 0, depth: 0 });
+      }
+    }
+  }
+  return { ok: true, book: { ...metadata, sections, toc } };
 }
 
 export { plainTextFromXhtml };

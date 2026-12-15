@@ -32,12 +32,13 @@ async function checkPagination() {
     safeHtml: text.map((p, i) => (i === 17 ? '<img alt="Карта">' : "") + "<p>" + p + "</p>").join(""),
   };
   const offset = plainText.indexOf("📚", plainText.indexOf("Абзац 17."));
+  const mark = { position: { sectionId: "24", offset }, endOffset: offset + 185, version: "a".repeat(64) };
   let current = offset;
   const turns: number[] = [];
   const content = createRef<HTMLElement>();
   const root = createRoot(host);
   function render() {
-    root.render(<ReaderViewport section={section} offset={current} content={content} onTurn={next => {
+    root.render(<ReaderViewport section={section} offset={current} selection={mark} content={content} onTurn={next => {
       turns.push(next);
       current = next;
       render();
@@ -60,6 +61,11 @@ async function checkPagination() {
     assert(box.scrollLeft > 0 && rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1 &&
       rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1, name + ": anchor outside page");
     assert(bookmarkPosition(content.current!, plainText, current)?.offset === offset, "Bookmark anchor");
+    const highlight = CSS.highlights.get("passage")?.values().next().value as Range;
+    assert(!!highlight && highlight.toString().normalize("NFC").replace(/\s+/gu, " ").startsWith("📚 с картами."),
+      "Incorrect highlight " + name);
+    const rectangles = [...highlight.getClientRects()];
+    assert(rectangles.length > 1 && Math.abs(rectangles[0].left - rect.left) < 1, "Highlight drift " + name);
     results.push(name + ": " + label());
     return range;
   }
@@ -93,6 +99,29 @@ async function checkPagination() {
   await settled();
   assert(current <= offset && current < turns[0], "Previous page must return");
   assert(pageAt([0, 4, 8], 4) === 1 && pageAt([0, 4, 8], 10) === 2, "Half-open pages");
+  const semantic = { ...mark, match: "semantic" as const, endOffset: plainText.length };
+  for (const [width, position] of [[640,offset], [480,turns[0]]]) {
+    host.style.width = width + "px";
+    root.render(<ReaderViewport section={section} offset={position} selection={semantic} content={content} onTurn={() => {}} />);
+    await settled();
+    const lines = host.querySelectorAll("[data-passage-line]");
+    const bounds = box.getBoundingClientRect();
+    const rect = lines[0]?.getBoundingClientRect();
+    assert(lines.length === 1 && rect.width === 3 && rect.height > 8 && rect.left < bounds.left &&
+      rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1 && !CSS.highlights.has("passage"), "Semantic line");
+  }
+  const inline = { ...section, plainText: "У моря маяк", safeHtml: "<p>У мо<em>ря</em> маяк</p>" };
+  root.render(<ReaderViewport section={inline} offset={2} content={content} onTurn={() => {}}
+    selection={{ ...mark, position: { sectionId: "24", offset: 2 }, endOffset: 6 }} />);
+  await settled();
+  assert(!host.querySelector("[data-passage-line]"), "Old line");
+  assert(CSS.highlights.get("passage")?.values().next().value?.toString() === "моря" &&
+    content.current!.querySelector("em")?.textContent === "ря", "Inline markup lost");
+  root.render(<ReaderViewport section={{ ...inline, plainText: "Несовпадение" }} offset={2} content={content}
+    onTurn={() => {}} selection={mark} />);
+  await settled();
+  assert(!CSS.highlights.has("passage") && !!host.querySelector('[role="status"]') &&
+    !!content.current!.querySelector("em"), "Unreliable highlight must be rejected");
   root.unmount();
   return results.join("; ");
 }

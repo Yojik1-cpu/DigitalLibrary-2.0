@@ -1,0 +1,35 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { evaluate, scoreCase, percentile } from "../scripts/evaluate-embedder.js";
+
+test("evaluation scores unique IDs and uses nearest-rank percentiles", () => {
+  assert.deepEqual(scoreCase(["b"],["a","b","b"]),{hit1:0,hit5:1,falsePositive:0});
+  assert.deepEqual(scoreCase(["b","a"],["a","b"]),{hit1:1,hit5:1,falsePositive:0});
+  assert.deepEqual(scoreCase([],["a"]),{hit1:0,hit5:0,falsePositive:1});
+  assert.deepEqual(scoreCase([],[]),{hit1:0,hit5:0,falsePositive:0});
+  assert.equal(scoreCase(["b"],["a","a","a","a","a","b"]).hit5,1);
+  assert.equal(percentile([8,2,7,10,3],0.5),7);
+  assert.equal(percentile([8,2,7,10,3],0.95),10);
+  assert.throws(() => percentile([],0.5));
+});
+
+test("two isolated fake runs agree on IDs, calls, positions and scores", {
+  skip: !process.env.TEST_DATABASE_URL && "TEST_DATABASE_URL is not set",
+}, async () => {
+  async function run() {
+    const report = await evaluate({ mode:"fake", cases:"test/fixtures/embedding-cases.json", runs:1 });
+    assert.equal(report.mode,"fake");
+    assert.equal(report.corpusSha256.length,64);
+    assert.ok(report.index.fragments > 0 && report.queue.completedBatches > 0);
+    assert.equal(report.queue.errors.length,0);
+    assert.ok(report.cases.some(row => row.overlap.length));
+    for (const row of report.cases) {
+      assert.equal(row.calls,1);
+      assert.equal(row.falsePositive,0);
+      if (row.expected.length) assert.equal(row.hit5,1,row.id);
+      if (row.place) assert.equal(row.placeHit,true,row.id);
+    }
+    return report.cases.map(({ fastMs, semanticMs, ...result }) => result);
+  }
+  assert.deepEqual(await run(),await run());
+});

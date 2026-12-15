@@ -19,10 +19,14 @@ import { registerGroupBooksRoutes } from "./routes/group-books.js";
 import { registerLibrarianRequestsRoutes } from "./routes/requests-librarian.js";
 import { registerReaderRequestsRoutes } from "./routes/requests-reader.js";
 import { registerReadingStateRoutes } from "./routes/reading-state.js";
+import { registerSearchFragmentRoutes } from "./routes/search-fragments.js";
 import { registerReaderContentRoutes } from "./routes/reader-content.js";
 import { registerSectionPlaceholderRoutes } from "./routes/section-placeholders.js";
 import { registerReaderShellRoutes } from "./routes/reader-shell.js";
 import { uploadLimits, type UploadLimits } from "./import/limits.js";
+import { dispatchJobs } from "./embedding/index-jobs.js";
+import { SearchResults } from "./search/search-results.js";
+import type { EmbeddingProfile, SearchProfile } from "./embedding/profile.js";
 import { EmbeddingQueue } from "./embedding/queue.js";
 
 declare module "fastify" {
@@ -35,6 +39,8 @@ export type AppOptions = Omit<Partial<AuthRouteOptions>, "database"> & {
   database?: BookDeleteDatabase;
   uploadLimits?: UploadLimits;
   embeddingQueue?: EmbeddingQueue;
+  searchProfile?: SearchProfile;
+  indexing?: EmbeddingProfile | null;
   logger?: boolean;
 };
 
@@ -54,9 +60,27 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
   }
 
   const app = Fastify({ logger: options.logger ?? false });
-  const embeddingQueue = options.embeddingQueue ?? new EmbeddingQueue();
+  const profile = options.indexing;
+  const embeddingQueue = options.embeddingQueue ?? new EmbeddingQueue(profile ? {
+    ollama: profile.ollama, maxInteractive: profile.maxInteractive, batchTimeoutMs: profile.ollama.timeoutMs + 5000,
+  } : {});
+  const search = { database, profile: options.searchProfile ?? profile, queue: embeddingQueue, results: new SearchResults() };
   app.decorate("embeddingQueue", embeddingQueue);
-  app.addHook("onClose", () => embeddingQueue.close());
+  const controller = new AbortController();
+  let dispatcher: Promise<void> | undefined;
+  if (profile !== undefined && database instanceof Pool) {
+    app.addHook("onListen", async () => {
+      dispatcher = dispatchJobs(database, embeddingQueue, profile, controller.signal,
+        cause => app.log.error({ err: cause }, "Indexing failed"));
+    });
+  }
+  app.addHook("onClose", async () => {
+    controller.abort();
+    search.results.clear();
+    await embeddingQueue.close();
+    await dispatcher;
+    if (!options.database && database instanceof Pool) await database.end();
+  });
   const effectiveUploadLimits = options.uploadLimits ?? uploadLimits;
   app.register(multipart, {
     limits: {
@@ -77,7 +101,7 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
   );
   registerAuthRoutes(app, { database, sessionSecret });
   registerFrontendAssetRoutes(app);
-  registerCatalogRoutes(app, { database, sessionSecret });
+  registerCatalogRoutes(app, { database, sessionSecret, search });
   registerBookCardRoutes(app, { database, sessionSecret });
   registerBookMetadataEditRoutes(app, { database, sessionSecret });
   registerBookDeleteRoutes(app, { database, sessionSecret });
@@ -93,7 +117,8 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
   registerLibrarianRequestsRoutes(app, { database, sessionSecret });
   registerReaderRequestsRoutes(app, { database, sessionSecret });
   registerReadingStateRoutes(app, { database, sessionSecret });
-  registerReaderContentRoutes(app, { database, sessionSecret });
+  registerReaderContentRoutes(app, { database, sessionSecret, search });
+  registerSearchFragmentRoutes(app, { database, sessionSecret, search });
   registerSectionPlaceholderRoutes(app, { database, sessionSecret });
   registerReaderShellRoutes(app, { database, sessionSecret });
   app.get("/health", async () => ({

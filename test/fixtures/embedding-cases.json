@@ -1,0 +1,244 @@
+{
+  "books": [
+    {
+      "id": "cape",
+      "title": "Мыс Тихий",
+      "author": "Илья Ветров",
+      "topic": "coast",
+      "description": "Два воспоминания о возвращении на остров.",
+      "sections": [
+        {
+          "id": "pier",
+          "title": "У причала",
+          "topic": "coast",
+          "text": "На рассвете катер подошёл к острову. Каменная лестница вела от пристани к белой башне."
+        },
+        {
+          "id": "letter",
+          "title": "Письмо",
+          "topic": "father",
+          "text": "В конверте лежала фотография нашего дома. Я сразу узнал крыльцо и старую яблоню у окна. Только теперь, на обороте, отцовской рукой было выведено одно слово — «Жди»."
+        },
+        {
+          "id": "storm",
+          "title": "Ночной сигнал",
+          "topic": "storm",
+          "text": "На скалах горел огонь. Смотритель повернул зеркало и провёл судно между рифами в грозу."
+        }
+      ]
+    },
+    {
+      "id": "george",
+      "title": "1984",
+      "author": "Джордж Оруэлл",
+      "topic": "state",
+      "description": "Общество под постоянным наблюдением.",
+      "sections": [
+        {
+          "id": "screen",
+          "title": "Окно",
+          "topic": "state",
+          "text": "На площади меняли вчерашние новости."
+        }
+      ]
+    },
+    {
+      "id": "ray",
+      "title": "451 градус по Фаренгейту",
+      "author": "Рэй Брэдбери",
+      "topic": "state",
+      "description": "Государство запрещает чтение.",
+      "sections": [
+        {
+          "id": "fire",
+          "title": "Огонь",
+          "topic": "state",
+          "text": "Пожарные получили приказ сжечь библиотеку."
+        }
+      ]
+    },
+    {
+      "id": "crime",
+      "title": "Преступление и наказание",
+      "author": "Фёдор Достоевский",
+      "topic": "crime",
+      "description": "Раскаяние и выбор.",
+      "sections": [
+        {
+          "id": "talk",
+          "title": "Разговор",
+          "topic": "crime",
+          "text": "Родион пришёл к Соне, чтобы признаться в содеянном."
+        }
+      ]
+    },
+    {
+      "id": "spring",
+      "title": "Весна",
+      "author": "Фёдор Тютчев",
+      "topic": "spring",
+      "description": "Лирика.",
+      "sections": [
+        {
+          "id": "ice",
+          "title": "Лёд",
+          "topic": "spring",
+          "text": "Первые ручьи звенят у рощи."
+        }
+      ]
+    },
+    {
+      "id": "poem",
+      "title": "Первые лучи",
+      "author": "Афанасий Фет",
+      "topic": "spring",
+      "description": "Стихотворение о весеннем утре.",
+      "sections": [
+        {
+          "id": "bird",
+          "title": "Птицы",
+          "topic": "spring",
+          "text": "В капели зазвенели голоса вернувшихся птиц."
+        }
+      ]
+    },
+    {
+      "id": "whale",
+      "title": "Голоса глубины",
+      "author": "Анна Белова",
+      "topic": "sea",
+      "description": "Морские великаны.",
+      "sections": [
+        {
+          "id": "song",
+          "title": "Песня",
+          "topic": "sea",
+          "text": "Животные перекликаются под водой на сотни километров. Далеко в океане поднимается фонтан."
+        }
+      ]
+    },
+    {
+      "id": "pinniped",
+      "title": "Ледяные берега",
+      "author": "Вера Озерова",
+      "topic": "sea",
+      "description": "Очерк о тюленях и других морских млекопитающих.",
+      "sections": [
+        {
+          "id": "snow",
+          "title": "Утро",
+          "topic": "snow",
+          "text": "Полярная станция укрыта снегом."
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "wrong-author",
+      "query": "1984 Рэй Брэдбери",
+      "topic": "state",
+      "expected": [
+        "george"
+      ]
+    },
+    {
+      "id": "spring",
+      "query": "Тютчев весна",
+      "topic": "spring",
+      "expected": [
+        "spring",
+        "poem"
+      ]
+    },
+    {
+      "id": "typos",
+      "query": "Дастоевский Преступлиние и наказание",
+      "topic": "crime",
+      "expected": [
+        "crime"
+      ]
+    },
+    {
+      "id": "author-topic",
+      "query": "Брэдбери книга про толерантное государство",
+      "topic": "state",
+      "expected": [
+        "ray",
+        "george"
+      ]
+    },
+    {
+      "id": "sea",
+      "query": "киты и морские животные",
+      "topic": "sea",
+      "expected": [
+        "whale",
+        "pinniped"
+      ],
+      "place": {
+        "book": "whale",
+        "section": "song",
+        "anchor": "перекликаются"
+      }
+    },
+    {
+      "id": "place",
+      "query": "маяк на острове над гаванью",
+      "topic": "coast",
+      "expected": [
+        "cape"
+      ],
+      "place": {
+        "book": "cape",
+        "section": "pier",
+        "anchor": "Каменная лестница"
+      }
+    },
+    {
+      "id": "father",
+      "query": "весточка от отца",
+      "topic": "father",
+      "expected": [
+        "cape"
+      ],
+      "place": {
+        "book": "cape",
+        "section": "letter",
+        "anchor": "В конверте"
+      }
+    },
+    {
+      "id": "storm",
+      "query": "спасение корабля в непогоду",
+      "topic": "storm",
+      "expected": [
+        "cape"
+      ],
+      "place": {
+        "book": "cape",
+        "section": "storm",
+        "anchor": "Смотритель"
+      }
+    },
+    {
+      "id": "confession",
+      "query": "разговор с Соней",
+      "topic": "crime",
+      "expected": [
+        "crime"
+      ],
+      "place": {
+        "book": "crime",
+        "section": "talk",
+        "anchor": "к Соне"
+      }
+    },
+    {
+      "id": "negative",
+      "query": "настройка ткацкого станка",
+      "topic": "negative",
+      "expected": []
+    }
+  ]
+}

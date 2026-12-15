@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { splitCatalogQuery } from "../src/search/split-query.js";
+import { catalogTokens, oneEdit, splitCatalogQuery } from "../src/search/split-query.js";
 
 const vocabulary = {
   title: ["Зов", "Зов Ктулху", "ЗОВ КТУЛХУ"],
@@ -26,4 +26,14 @@ test("a tag can consume the whole query and partial words remain search terms", 
     filters: {}, meaning: "суперзов",
   });
   assert.deepEqual(splitCatalogQuery(" \t", vocabulary), { filters: {}, meaning: "" });
+});
+
+test("catalog words normalize spelling and permit one bounded edit in long words", () => {
+  assert.deepEqual(catalogTokens("  Ёж, ФЁДОР — １９８４! "), ["еж", "федор", "1984"]);
+  assert.ok(oneEdit("дастоевский", "достоевский"));
+  assert.ok(oneEdit("веснна", "весна"));
+  assert.ok(oneEdit("весна", "веснна"));
+  assert.ok(!oneEdit("дастаевский", "достоевский"));
+  assert.ok(!oneEdit("моря", "море"));
+  assert.ok(!oneEdit("12345", "12346"));
 });

@@ -38,6 +38,7 @@ function databaseFor(
               title: "A <safe> book",
               author: "A & B",
               year: 2020,
+              total: 1,
             },
           ] as Row[],
           rowCount: 1,
@@ -157,6 +158,13 @@ test("server pages use integrated styles and role-aware application navigation",
       headers: { cookie: readerCookie },
     });
     assert.equal(readerCatalog.statusCode, 200);
+    assert.match(readerCatalog.body, /role="search"/);
+    assert.match(readerCatalog.body, /data-semantic-shelf/);
+    assert.match(readerCatalog.body, /data-order="relevance"/);
+    assert.match(readerCatalog.body, /data-order="alphabetical"/);
+    assert.match(readerCatalog.body, /href="#meaning"/);
+    assert.match(readerCatalog.body, /<label for="catalog-query">Каталог<\/label>/);
+    assert.match(readerCatalog.body, /<dialog [^>]*data-book-modal/);
     assert.match(readerCatalog.body, /href="\/my-requests"/);
     assert.match(readerCatalog.body, /href="\/my-groups">Мои группы/);
     assert.doesNotMatch(readerCatalog.body, /href="\/my-library"/);
@@ -273,6 +281,10 @@ test("server pages use integrated styles and role-aware application navigation",
       headers: { cookie: cookieFor() },
     });
     assert.equal(librarianCatalog.statusCode, 200);
+    const modal = await librarianApp.inject({ url: "/books/7?view=dialog", headers: { cookie: cookieFor() } });
+    assert.match(modal.body, /data-book-detail/);
+    assert.match(modal.body, /href="\/books\/7\/edit"/);
+    assert.doesNotMatch(modal.body, /group-picker-dialog|<html/);
     assert.match(librarianCatalog.body, /href="\/requests"/);
     assert.match(librarianCatalog.body, /href="\/manage-books">Управление книгами/);
     assert.match(librarianCatalog.body, /data-confirm="Удалить эту книгу\?/);

@@ -21,6 +21,7 @@ import { csrfTokenForSession, rejectCookieMutation } from "../http/forms.js";
 import { parseEpub } from "../import/epub-parser.js";
 import { uploadLimits, type UploadLimits } from "../import/limits.js";
 import { renderApplicationPage } from "../page.js";
+import { escapeHtml } from "../views.js";
 
 type BookUploadOptions = {
   database: BookDeleteDatabase;
@@ -169,6 +170,14 @@ function parseMetadataForm(body: unknown): MetadataFormResult {
   };
 }
 
+function previewContents(entries: BookUploadDraftPreview["toc"]): string {
+  if (entries.length === 0) return "";
+  const items = entries.map(({ title, depth }) =>
+    `<li data-depth="${depth}" style="margin-inline-start:${depth}em">${escapeHtml(title)}</li>`,
+  );
+  return `<section class="contents"><h2>Содержание</h2><ol>${items.join("")}</ol></section>`;
+}
+
 function reviewPage(
   role: Role,
   sessionToken: string,
@@ -194,7 +203,7 @@ function reviewPage(
       },
       role,
       "book-management",
-    ),
+    ).replace("<!-- book-contents -->", () => previewContents(preview.toc)),
   );
 }
 
@@ -422,17 +431,6 @@ function bookDraftFrom(
       safeHtml: section.safeHtml,
     };
   });
-  const toc = sections.flatMap((section) =>
-    section.title
-      ? [
-          {
-            sectionOrdinal: section.ordinal,
-            title: section.title,
-            anchor: null,
-          },
-        ]
-      : [],
-  );
   return {
     title,
     author: book.author.trim() || null,
@@ -441,7 +439,7 @@ function bookDraftFrom(
     tags: book.tags,
     sections,
     images: [...images.values()],
-    toc,
+    toc: book.toc,
   };
 }
 

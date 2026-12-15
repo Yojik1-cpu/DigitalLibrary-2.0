@@ -70,3 +70,62 @@ test("the worker queue includes waiting time, recovers and leaves book requests 
     await app.close();
   }
 });
+
+test("reader requests wait for the running batch, then yield after the interactive limit", async () => {
+  const q = new EmbeddingQueue({ adapterUrl, maxQueued: 8, timeoutMs: 5000, maxInteractive: 2 });
+  const log: string[] = [];
+  try {
+    const bg = (id: string) => q.embedBatch([id]).then(r => { assert.equal(r.status, "ready"); log.push(id); });
+    const fg = (id: string) => q.embed(id).then(r => { assert.equal(r.status, "ready"); log.push(id); });
+    await Promise.all([bg("b1"), bg("b2"), fg("r1"), fg("r2"), fg("r3")]);
+    assert.deepEqual(log, ["b1", "r1", "r2", "b2", "r3"]);
+    assert.deepEqual(await q.embedBatch(["а", "два"]), { status: "ready", vectors: [[1,1],[1,3]] });
+    assert.equal((await q.embedBatch(["а", "invalid"])).status, "worker-error");
+    assert.equal((await q.embedBatch(["crash"])).status, "worker-error");
+    assert.equal((await q.embed("после")).status, "ready");
+  } finally { await q.close(); }
+});
+
+test("zero waiting slots, reserved interactive capacity and a queued batch deadline", async () => {
+  const single = new EmbeddingQueue({ adapterUrl, maxQueued: 0 });
+  try {
+    const active = single.embedBatch(["а"]);
+    assert.equal((await single.embed("б")).status, "overloaded");
+    assert.equal((await active).status, "ready");
+  } finally { await single.close(); }
+  const q = new EmbeddingQueue({ adapterUrl, maxQueued: 2, timeoutMs: 5000, batchTimeoutMs: 80 });
+  try {
+    const hung = q.embed("hang");
+    const pending = q.embedBatch(["ожидание"]);
+    assert.equal((await q.embedBatch(["лишний"])).status, "overloaded");
+    const reader = q.embed("запрос");
+    assert.equal((await pending).status, "timeout");
+    await q.close();
+    assert.deepEqual(await Promise.all([hung, reader]), [{ status: "closed" }, { status: "closed" }]);
+  } finally { await q.close(); }
+});
+
+test("closing the queue resolves a running batch and both waiting priorities", async () => {
+  const q = new EmbeddingQueue({ adapterUrl, maxQueued: 4, timeoutMs: 5000 });
+  const calls = [q.embedBatch(["hang"]), q.embedBatch(["second"]), q.embed("reader")];
+  await q.close();
+  assert.deepEqual((await Promise.all(calls)).map(r => r.status), ["closed", "closed", "closed"]);
+  assert.equal((await q.embedBatch(["late"])).status, "closed");
+});
+
+test("sustained interactive traffic leaves a turn for each waiting batch", async () => {
+  const q = new EmbeddingQueue({ adapterUrl, maxQueued: 32, timeoutMs: 5000, maxInteractive: 3 });
+  const order: string[] = [];
+  try {
+    const batches = Array.from({ length: 6 }, (_, index) => q.embedBatch(["batch"]).then(result => {
+      assert.equal(result.status, "ready");
+      order.push("b" + index);
+    }));
+    const readers = Array.from({ length: 18 }, () => q.embed("reader").then(result => {
+      assert.equal(result.status, "ready");
+      order.push("r");
+    }));
+    await Promise.all([...batches, ...readers]);
+    assert.deepEqual(order.filter((_, i) => i % 4 === 0), ["b0","b1","b2","b3","b4","b5"]);
+  } finally { await q.close(); }
+});

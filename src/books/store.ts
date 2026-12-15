@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from "pg";
+import { schedule } from "../search/search-index.js";
 
 export class BookStoreError extends Error {
   constructor(message: string) {
@@ -25,6 +26,8 @@ export type BookTocDraft = {
   sectionOrdinal: number;
   title: string;
   anchor: string | null;
+  offset?: number;
+  depth?: number;
 };
 
 export type BookDraft = {
@@ -128,16 +131,16 @@ export async function insertBookOnClient(
   }
 
   const toc: StoredBook["toc"] = [];
-  for (const entry of draft.toc) {
+  for (const [index, entry] of draft.toc.entries()) {
     const sectionId = sectionIds.get(entry.sectionOrdinal);
     if (!sectionId) {
       throw new BookStoreError("Contents entry does not belong to this book");
     }
     const inserted = await client.query<{ id: string }>(
-      `INSERT INTO toc (book_id, section_id, ordinal, title, anchor)
-       VALUES ($1, $2, $3, $4, $5)
+      `INSERT INTO toc (book_id, section_id, ordinal, title, anchor, text_offset, depth)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING id`,
-      [bookId, sectionId, entry.sectionOrdinal, entry.title, entry.anchor],
+      [bookId, sectionId, index + 1, entry.title, entry.anchor, entry.offset ?? 0, entry.depth ?? 0],
     );
     toc.push({
       id: inserted.rows[0].id,
@@ -146,5 +149,6 @@ export async function insertBookOnClient(
     });
   }
 
+  await schedule(client, bookId);
   return { id: bookId, sections, images, toc };
 }

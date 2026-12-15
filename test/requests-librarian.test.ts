@@ -82,12 +82,14 @@ test(
 
       const books = await database.pool.query<{ id: string; title: string }>(
         `INSERT INTO books (title, author)
-         VALUES ('Book <link>', 'Writer <author>'), ('Another book', 'Historian')
+         VALUES ('Book <link>', 'Writer <author>'), ('Another book', 'Historian'),
+                ('Book <link>', 'Another Writer')
          RETURNING id, title`,
       );
-      const linkedBook = books.rows.find((book) => book.title === "Book <link>");
+      const [linkedBook, duplicateBook] = books.rows.filter((book) => book.title === "Book <link>");
       const otherBook = books.rows.find((book) => book.title === "Another book");
       assert.ok(linkedBook);
+      assert.ok(duplicateBook);
       assert.ok(otherBook);
       const readerToken = createSessionToken(reader.id, sessionSecret);
       const librarianToken = createSessionToken(librarian.id, sessionSecret);
@@ -187,10 +189,67 @@ test(
       assert.match(inProgressList.body, /data-status="in_progress">В работе/);
       assert.match(
         inProgressList.body,
-        /type="number" min="1" step="1" inputmode="numeric" name="book_id"/,
+        /type="search" name="bookQuery"/,
       );
-      assert.match(inProgressList.body, /placeholder="ID добавленной книги"/);
-      assert.doesNotMatch(inProgressList.body, /data-book-search|<select/);
+      assert.match(inProgressList.body, /placeholder="Название или ID запрашиваемой книги"/);
+      assert.match(inProgressList.body, /data-book-picker/);
+      assert.match(inProgressList.body, /role="listbox" aria-label="Найденные книги" hidden/);
+      assert.doesNotMatch(inProgressList.body, /<option value="\d+">/);
+
+      const suggestions = (q: string, cookie?: string) => app.inject({
+        url: `/requests/books?${new URLSearchParams({ q })}`,
+        headers: cookie ? { cookie } : undefined,
+      });
+      const firstLetter = await suggestions("L", librarianCookie);
+      assert.equal(firstLetter.statusCode, 200);
+      assert.deepEqual(firstLetter.json(), [linkedBook, duplicateBook]);
+      assert.deepEqual((await suggestions(`#000${linkedBook.id}`, librarianCookie)).json(), [linkedBook]);
+      assert.deepEqual((await suggestions(" ", librarianCookie)).json(), []);
+      assert.deepEqual((await suggestions("несуществующая книга", librarianCookie)).json(), []);
+      assert.equal((await suggestions("L", readerCookie)).statusCode, 403);
+      assert.equal((await suggestions("L")).statusCode, 401);
+
+      await database.pool.query(
+        "INSERT INTO books (title) SELECT $1::text || ' том ' || n FROM generate_series(1, 13) AS n",
+        [linkedBook.id],
+      );
+      const byId = await suggestions(linkedBook.id, librarianCookie);
+      assert.equal(byId.json().length, 12);
+      assert.deepEqual(byId.json()[0], linkedBook);
+      assert.deepEqual((await suggestions("%", librarianCookie)).json(), []);
+
+      const searchBooks = (bookQuery: string, requestId = workId, cookie = librarianCookie) =>
+        app.inject({
+          method: "GET",
+          url: `/requests?${new URLSearchParams({ status: "in_progress", requestId, bookQuery })}`,
+          headers: { cookie },
+        });
+      const searchByTitle = await searchBooks("  bOoK <lInK>  ");
+      assert.equal(searchByTitle.statusCode, 200);
+      assert.match(searchByTitle.body, /name="book_id"/);
+      assert.match(searchByTitle.body, /Выберите книгу/);
+      assert.ok(searchByTitle.body.includes(`<option value="${linkedBook.id}">Book &lt;link&gt; · ID ${linkedBook.id}</option>`));
+      assert.ok(searchByTitle.body.includes(`<option value="${duplicateBook.id}">Book &lt;link&gt; · ID ${duplicateBook.id}</option>`));
+      assert.doesNotMatch(searchByTitle.body, /Another book/);
+
+      const searchById = await searchBooks(`#000${linkedBook.id}`);
+      assert.equal(searchById.statusCode, 200);
+      assert.ok(searchById.body.includes(`<option value="${linkedBook.id}">Book &lt;link&gt; · ID ${linkedBook.id}</option>`));
+      assert.ok(!searchById.body.includes(`<option value="${duplicateBook.id}">`));
+      assert.match(searchById.body, /Отправить ссылку/);
+
+      const noMatches = await searchBooks("несуществующая книга");
+      assert.match(noMatches.body, /Книги не найдены/);
+      assert.doesNotMatch(noMatches.body, /<option value="\d+">/);
+
+      const readerSearch = await searchBooks(linkedBook.id, workId, readerCookie);
+      assert.equal(readerSearch.statusCode, 403);
+      const pendingSearch = await searchBooks(linkedBook.id, rejectId);
+      assert.doesNotMatch(pendingSearch.body, /<option value="\d+">/);
+      assert.deepEqual(await requestState(database.pool, workId), {
+        status: "in_progress",
+        book_id: null,
+      });
 
       const missingFulfillmentCsrf = await app.inject({
         method: "POST",

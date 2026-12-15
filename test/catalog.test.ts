@@ -82,23 +82,18 @@ test(
         url: "/",
         headers: { cookie },
       });
-      const popularity = await app.inject({
-        method: "GET",
-        url: "/?sort=popularity",
-        headers: { cookie },
-      });
-      const popularityAgain = await app.inject({
+      const legacySort = await app.inject({
         method: "GET",
         url: "/?sort=popularity",
         headers: { cookie },
       });
 
+
       const byTitle = [firstAppleId, secondAppleId, mangoId, zebraId];
-      const byPopularity = [mangoId, firstAppleId, secondAppleId, zebraId];
       assert.deepEqual(bookIds(alphabetical.body), byTitle);
       assert.deepEqual(bookIds(alphabeticalAgain.body), byTitle);
-      assert.deepEqual(bookIds(popularity.body), byPopularity);
-      assert.deepEqual(bookIds(popularityAgain.body), byPopularity);
+      assert.deepEqual(bookIds(legacySort.body), byTitle);
+      assert.doesNotMatch(legacySort.body, /Популярные|sort=popularity/);
       assert.match(
         alphabetical.body,
         new RegExp(`<a class="book-title" href="/books/${zebraId}">Zebra</a>`),
@@ -127,6 +122,15 @@ test(
       assert.match(alphabetical.body, /Tom &amp; Jerry/);
       assert.doesNotMatch(alphabetical.body, /Tom & Jerry/);
       assert.match(alphabetical.body, /1999/);
+
+      const escaped = await app.inject({
+        url: "/?q=" + encodeURIComponent('Apple"><script>'),
+        headers: { cookie },
+      });
+      assert.match(escaped.body, /Apple&quot;&gt;&lt;script&gt;/);
+      assert.doesNotMatch(escaped.body, /Apple"><script>/);
+      assert.match(escaped.body, /По релевантности/);
+      assert.match(escaped.body, /data-book-modal/);
 
       const unknownSort = await app.inject({
         method: "GET",

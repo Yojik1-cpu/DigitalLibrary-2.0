@@ -232,6 +232,15 @@ test(
         description: "New <summary> & details",
         tags: ["history", "fantasy"],
       });
+      const revision = async () => (await database.pool.query(
+        "SELECT revision FROM book_search_index WHERE book_id=$1 AND kind='metadata'", [bookId])).rows[0].revision;
+      const first = await revision();
+      await database.pool.query("UPDATE books SET tags=ARRAY['fantasy','history','history'],year=2000 WHERE id=$1", [bookId]);
+      assert.equal(await revision(), first);
+      await database.pool.query("UPDATE books SET title='Изменено' WHERE id=$1", [bookId]);
+      assert.equal(Number(await revision()), Number(first) + 1);
+      await database.pool.query("UPDATE books SET author='Автор',description='Новая' WHERE id=$1", [bookId]);
+      assert.equal(Number(await revision()), Number(first) + 2);
     } finally {
       await app.close();
       await database.close();

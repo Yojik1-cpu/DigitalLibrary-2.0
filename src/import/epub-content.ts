@@ -1,7 +1,9 @@
 import { createRequire } from "node:module";
+import { resolveArchivePath } from "./epub-container.js";
 import { plainTextFromXhtml } from "./epub-text.js";
 
 const require = createRequire(import.meta.url);
+type HtmlAttributes = Record<string, string>;
 const sanitizeHtml = require("sanitize-html") as (
   html: string,
   options: {
@@ -10,6 +12,11 @@ const sanitizeHtml = require("sanitize-html") as (
     allowedSchemes: string[];
     allowProtocolRelative: boolean;
     disallowedTagsMode: "discard";
+    nonTextTags: string[];
+    transformTags: Record<string, (tagName: string, attribs: HtmlAttributes) => {
+      tagName: string;
+      attribs: HtmlAttributes;
+    }>;
   },
 ) => string;
 
@@ -29,6 +36,8 @@ const allowedTags = [
   "blockquote",
   "span",
 ];
+const nonTextTags = ["script", "style", "textarea", "option", "xmp", "svg", "math", "iframe", "object"];
+const anchorAttribute = "data-epub-anchor";
 
 export type LocalImage = {
   sourcePath: string;
@@ -40,6 +49,7 @@ export type CleanSection = {
   safeHtml: string;
   plainText: string;
   images: LocalImage[];
+  anchors: ReadonlyMap<string, number>;
 };
 
 function mediaTypeFor(path: string): string | null {
@@ -51,63 +61,54 @@ function mediaTypeFor(path: string): string | null {
   return null;
 }
 
-function resolveLocalPath(baseFile: string, href: string): string | null {
-  const bare = href.split("#")[0]?.split("?")[0] ?? "";
-  if (
-    !bare ||
-    bare.startsWith("//") ||
-    bare.startsWith("/") ||
-    bare.includes("\\") ||
-    /^[a-z][a-z0-9+.-]*:/i.test(bare)
-  ) {
-    return null;
-  }
-  const stack = baseFile
-    .split("/")
-    .slice(0, -1)
-    .filter((part) => part.length > 0);
-  for (const part of bare.split("/")) {
-    if (part === "" || part === ".") {
-      continue;
-    }
-    if (part === "..") {
-      if (stack.length === 0) {
-        return null;
-      }
-      stack.pop();
-      continue;
-    }
-    stack.push(part);
-  }
-  return stack.join("/");
-}
-
 function internalImagePath(sourcePath: string): string {
-  return `images/${sourcePath
-    .split("/")
-    .map((part) => encodeURIComponent(part))
-    .join("/")}`;
+  return `images/${sourcePath.split("/").map((part) => encodeURIComponent(part)).join("/")}`;
 }
 
-function rewriteImages(
-  xhtml: string,
+function localImage(
+  src: string,
   files: ReadonlyMap<string, Buffer>,
   baseFile: string,
-): { html: string; images: LocalImage[] } {
-  const images: LocalImage[] = [];
-  const html = xhtml.replace(/<img\b[^>]*>/gi, (tag) => {
-    const srcMatch = tag.match(/\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
-    const src = srcMatch?.[1] ?? srcMatch?.[2] ?? srcMatch?.[3] ?? "";
-    const sourcePath = resolveLocalPath(baseFile, src);
-    const mediaType = sourcePath ? mediaTypeFor(sourcePath) : null;
-    const content = sourcePath ? files.get(sourcePath) : undefined;
-    if (!sourcePath || !mediaType || !content) {
-      return "";
+): LocalImage | null {
+  const path = src.split(/[?#]/, 1)[0];
+  const sourcePath = resolveArchivePath(baseFile, path);
+  if (!sourcePath) return null;
+  const mediaType = mediaTypeFor(sourcePath);
+  const content = files.get(sourcePath);
+  return mediaType && content ? { sourcePath, mediaType, content } : null;
+}
+
+function sectionText(html: string, anchorIds: readonly string[]) {
+  const anchors = new Map<string, number>();
+  const pending: string[] = [];
+  const text: string[] = [];
+  let length = 0;
+
+  function recordAnchors(offset: number) {
+    for (const id of pending) {
+      if (!anchors.has(id)) anchors.set(id, offset);
     }
-    images.push({ sourcePath, mediaType, content });
-    return `<img src="${internalImagePath(sourcePath)}" alt="">`;
+    pending.length = 0;
+  }
+
+  const safeHtml = html.replace(/<[^>]+>|[^<]+/g, (fragment) => {
+    if (fragment.startsWith("<")) {
+      return fragment.replace(/ data-epub-anchor="(\d+)"/g, (_, marker: string) => {
+        pending.push(anchorIds[Number(marker)]);
+        return "";
+      });
+    }
+    const visible = plainTextFromXhtml(fragment);
+    if (visible.length > 0) {
+      const offset = text.length > 0 ? length + 1 : 0;
+      recordAnchors(offset);
+      text.push(visible);
+      length = offset + visible.length;
+    }
+    return fragment;
   });
-  return { html, images };
+  recordAnchors(length);
+  return { safeHtml, plainText: text.join(" "), anchors };
 }
 
 export function cleanSectionHtml(
@@ -115,20 +116,36 @@ export function cleanSectionHtml(
   files: ReadonlyMap<string, Buffer>,
   baseFile: string,
 ): CleanSection {
-  const rewritten = rewriteImages(xhtml, files, baseFile);
-  const safeHtml = sanitizeHtml(rewritten.html, {
+  const anchorIds: string[] = [];
+  const images: LocalImage[] = [];
+  const markedHtml = sanitizeHtml(xhtml, {
     allowedTags,
     allowedAttributes: {
+      "*": [anchorAttribute],
       a: ["href"],
       img: ["src", "alt"],
     },
     allowedSchemes: ["http", "https"],
     allowProtocolRelative: false,
     disallowedTagsMode: "discard",
+    nonTextTags,
+    transformTags: {
+      "*": (tagName, attribs) => {
+        delete attribs[anchorAttribute];
+        const id = attribs.id || attribs["xml:id"] || (tagName === "a" && attribs.name);
+        if (tagName === "img") {
+          const image = localImage(attribs.src ?? "", files, baseFile);
+          if (!image) return { tagName: "missing-image", attribs: {} };
+          images.push(image);
+          attribs = { src: internalImagePath(image.sourcePath), alt: "" };
+        }
+        if (id && !nonTextTags.includes(tagName)) {
+          attribs[anchorAttribute] = String(anchorIds.push(id) - 1);
+          if (!allowedTags.includes(tagName)) tagName = "span";
+        }
+        return { tagName, attribs };
+      },
+    },
   });
-  return {
-    safeHtml,
-    plainText: plainTextFromXhtml(safeHtml),
-    images: rewritten.images,
-  };
+  return { ...sectionText(markedHtml, anchorIds), images };
 }
