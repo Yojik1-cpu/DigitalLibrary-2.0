@@ -1,7 +1,7 @@
 import type { ReaderSection } from "../../src/contracts/book.js";
 
 type Glyph = { node: Text; start: number; end: number; offset: number };
-export type SectionPages = { sectionId: string; starts: number[] };
+export type SectionPages = { sectionId: string; starts: number[]; columns: number[] };
 
 // Keep DOM coordinates separate from NFC/whitespace-normalized UTF-16 offsets.
 export function indexSection(article: HTMLElement, plainText: string): Glyph[] | null {
@@ -27,7 +27,7 @@ export function indexSection(article: HTMLElement, plainText: string): Glyph[] |
 }
 
 export function measurePages(
-  section: Pick<ReaderSection, "id">, viewport: HTMLElement, glyphs: Glyph[],
+  section: Pick<ReaderSection, "id" | "plainText">, viewport: HTMLElement, glyphs: Glyph[],
 ): SectionPages | null {
   const box = viewport.getBoundingClientRect();
   if (!box.width || !glyphs.length) return null;
@@ -41,7 +41,13 @@ export function measurePages(
     const rect = range.getBoundingClientRect();
     return Math.floor((rect.left + rect.width / 2 - origin) / box.width);
   }
+  const illustrations = new Set<number>();
+  for (const image of viewport.querySelectorAll("img")) {
+    const rect = image.getBoundingClientRect();
+    if (rect.width && rect.height) illustrations.add(Math.floor((rect.left + rect.width / 2 - origin) / box.width));
+  }
   const starts: number[] = [];
+  const columns: number[] = [];
   let first = 0;
   for (let page = 0; page < count; page++) {
     let low = first;
@@ -51,12 +57,21 @@ export function measurePages(
       if (column(mid) < page) low = mid + 1;
       else high = mid;
     }
-    // Image-only columns have no independent text position.
-    if (low === glyphs.length || column(low) !== page) return null;
-    starts.push(glyphs[low].offset);
-    first = low + 1;
+    if (low < glyphs.length && column(low) === page) {
+      starts.push(glyphs[low].offset);
+      first = low + 1;
+    } else if (illustrations.has(page)) {
+      // Use the inter-paragraph space if present. Adjacent plates can share an
+      // address, so navigation also tracks the visual page within this layout.
+      const next = glyphs[low]?.offset ?? section.plainText.length;
+      starts.push(next && section.plainText[next - 1] === " " ? next - 1 : next);
+    } else {
+      // A forced column break can leave a completely empty column.
+      continue;
+    }
+    columns.push(page);
   }
-  return starts[0] === 0 ? { sectionId: section.id, starts } : null;
+  return starts[0] === 0 ? { sectionId: section.id, starts, columns } : null;
 }
 
 export function pageAt(starts: number[], offset: number) {

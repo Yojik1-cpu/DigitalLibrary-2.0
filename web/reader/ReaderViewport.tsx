@@ -1,6 +1,6 @@
 /// <reference lib="dom.iterable" />
-import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { createPortal } from "react-dom";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { ReaderControls } from "./ReaderControls.js";
 import type { Passage } from "../../src/contracts/search.js";
 import type { ReaderSection } from "../../src/contracts/book.js";
 import { indexSection, measurePages, pageAt, type SectionPages } from "./pagination.js";
@@ -8,10 +8,14 @@ import { indexSection, measurePages, pageAt, type SectionPages } from "./paginat
 type Props = {
   section: ReaderSection;
   offset: number;
+  pageHint?: number;
   selection?: Passage & { match?: 'semantic' | 'lexical' };
   initialSize?: number;
   content: RefObject<HTMLElement | null>;
-  onTurn: (offset: number, direction: "previous" | "next") => void;
+  onTurn: (offset: number, direction: "previous" | "next" | "jump", page: number) => void;
+  onHide?: () => void;
+  onSizeChange?: (size: number) => void;
+  preview?: ReactNode;
   onBoundary?: (direction: "previous" | "next") => void;
   onVisible?: (start: number, end: number) => void;
 };
@@ -23,7 +27,10 @@ const styles = `
     height: var(--page-height); column-count: 1; column-fill: auto; column-gap: 0;
     margin: 0; overflow-wrap: anywhere;
   }
-  .reader-window[data-columns] img { max-width: 100%; max-height: var(--page-height); object-fit: contain; break-inside: avoid; }
+  .reader-window[data-columns] img {
+    max-width: 100%; max-height: var(--page-height); object-fit: contain;
+    break-inside: avoid; vertical-align: middle;
+  }
 `;
 
 // Some books have inline markup inside a word. Only remove synthetic gaps if
@@ -55,7 +62,8 @@ function indexArticle(article: HTMLElement, text: string) {
   return offset === text.length ? glyphs : null;
 }
 
-export function ReaderViewport({ section, offset, selection, initialSize, content, onTurn, onBoundary, onVisible }: Props) {
+export function ReaderViewport({ section, offset, pageHint, selection, initialSize, content, onTurn, onBoundary, onVisible,
+  onHide, onSizeChange, preview }: Props) {
   const viewport = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(initialSize ?? 1.15);
   const [layoutState, setLayout] = useState<{
@@ -67,13 +75,15 @@ export function ReaderViewport({ section, offset, selection, initialSize, conten
   const pages = measured ? layoutState.pages : null;
   const anchor = useRef(offset);
   const html = useMemo(() => ({ __html: section.safeHtml }), [section.safeHtml]);
-  const page = pages ? pageAt(pages.starts, offset) : 0;
+  const page = !pages ? 0
+    : pageHint !== undefined && pages.starts[pageHint] === offset ? pageHint
+    : offset === 0 && !selection ? 0 : pageAt(pages.starts, offset);
 
   useLayoutEffect(() => {
     anchor.current = offset;
     if (!measured) return;
     if (viewport.current && pages) {
-      viewport.current.scrollLeft = page * viewport.current.getBoundingClientRect().width;
+      viewport.current.scrollLeft = pages.columns[page] * viewport.current.getBoundingClientRect().width;
     }
     onVisible?.(pages?.starts[page] ?? offset, pages?.starts[page + 1] ?? section.plainText.length + 1);
   }, [offset, page, pages, section, measured, onVisible]);
@@ -92,9 +102,7 @@ export function ReaderViewport({ section, offset, selection, initialSize, conten
         && getComputedStyle(article).writingMode === "horizontal-tb"
         ? measurePages(section, box, glyphs) : null;
       box.toggleAttribute("data-columns", !!next);
-      if (next) {
-        box.scrollLeft = pageAt(next.starts, anchor.current) * box.getBoundingClientRect().width;
-      } else {
+      if (!next) {
         box.scrollLeft = 0;
         if (!continuous && glyphs && anchor.current > 0) {
           const target = glyphs.find(g => g.offset >= anchor.current) ?? glyphs.at(-1)!;
@@ -165,13 +173,19 @@ export function ReaderViewport({ section, offset, selection, initialSize, conten
     return () => { CSS.highlights.delete("passage"); };
   }, [selection, section, layoutState, measured, page]);
 
-  const slot = document.getElementById("reader-font");
-  const control = <label>Размер шрифта <select value={size} onChange={event => setSize(Number(event.target.value))}>
-      <option value={1}>Мелкий</option><option value={1.15}>Обычный</option><option value={1.5}>Крупный</option>
-    </select></label>;
+  function step(direction: "previous" | "next") {
+    const target = page + (direction === "next" ? 1 : -1);
+    if (pages && target >= 0 && target < pages.starts.length) onTurn(pages.starts[target], direction, target);
+    else onBoundary?.(direction);
+  }
+
+  function jump(number: number) {
+    const target = number - 1;
+    if (pages && target !== page && pages.starts[target] !== undefined) onTurn(pages.starts[target], "jump", target);
+  }
+
   return <>
     <style>{styles}</style>
-    {slot ? createPortal(control, slot) : control}
     {unmapped && <p role="status">Не удалось точно выделить цитату. Текст раздела доступен для чтения.</p>}
     <div className="reader-sheet" style={{ position: "relative" }}>
       {line && <span aria-hidden="true" data-passage-line style={{ ...line, position: "absolute",
@@ -181,12 +195,10 @@ export function ReaderViewport({ section, offset, selection, initialSize, conten
           aria-label={section.title ?? "Текст книги"} dangerouslySetInnerHTML={html} />
       </div>
     </div>
-    {pages && <nav aria-label="Страницы раздела" className="reader-actions">
-      <button type="button" disabled={page === 0 && !(section.previousSectionId && onBoundary)}
-        onClick={() => page > 0 ? onTurn(pages.starts[page - 1], "previous") : onBoundary?.("previous")}>Назад</button>
-      <span aria-live="polite">Страница {page + 1} из {pages.starts.length}</span>
-      <button type="button" disabled={page + 1 >= pages.starts.length && !(section.nextSectionId && onBoundary)}
-        onClick={() => page + 1 < pages.starts.length ? onTurn(pages.starts[page + 1], "next") : onBoundary?.("next")}>Вперёд</button>
-    </nav>}
+    {measured && <ReaderControls key={section.id} page={page + 1} count={pages?.starts.length ?? 0}
+      previous={page > 0 || !!(section.previousSectionId && onBoundary)}
+      next={!!(pages && page + 1 < pages.starts.length) || !!(section.nextSectionId && onBoundary)}
+      onStep={step} onJump={jump} onHide={onHide} preview={preview} size={size}
+      onSize={value => { setSize(value); onSizeChange?.(value); }} />}
   </>;
 }

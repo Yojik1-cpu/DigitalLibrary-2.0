@@ -12,14 +12,13 @@ import { indexSection } from "./pagination.js";
 
 type ReadingState = { position: ContentPosition | null; csrfToken: string };
 type Displayed = { section: ReaderSection; offset: number; target: Destination; warning?: string };
-type Destination = { sectionId: string; offset: number | "end"; reason: Turn | "open" | "resume"; time: number; hit?: PassageHit };
+type Destination = { sectionId: string; offset: number | "end"; reason: Turn | "open" | "resume"; time: number; hit?: PassageHit; pageHint?: number };
 
-type Catalog = { token: string; url: string; y: number; bookId: string; readerId?: string };
 type Incoming = { query: string; hit: PassageHit; resultId: string };
 type Resume = {
   incoming?: Incoming;
   token: string; readerId: string; bookId: string; groupId: string | null;
-  position: ContentPosition; panel: Panel; preview: boolean; catalog?: Catalog; font: number;
+  position: ContentPosition; panel: Panel; preview: boolean; font: number;
 };
 
 function tabState<T>(key: string): T | undefined {
@@ -67,7 +66,7 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
   const [availability, setAvailability] = useState<Availability>("unavailable");
   const [verified, setVerified] = useState<PassageHit>();
   const [panel, setPanel] = useState<Panel>(emptyPanel);
-  const [catalog, setCatalog] = useState<Catalog>();
+  const [quiet, setQuiet] = useState(false);
   const [initialSize, setInitialSize] = useState(1.15);
   const readerId = useRef("");
   const [initialAttempt, retryInitial] = useState(0);
@@ -109,7 +108,7 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
     setIncoming(undefined);
     setPanel(emptyPanel);
     setVerified(undefined);
-    setCatalog(undefined);
+    setQuiet(false);
     lastDisplay.current = null;
     setChecking(false);
     failedTarget.current = null;
@@ -204,10 +203,6 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
       const resume = tabState<Resume>("dl.reader.resume");
       const historyReturn = (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming)?.type === "back_forward";
       const token = entry.get("resume") ?? (historyReturn && history.state?.readerResume);
-      const from = tabState<Catalog>("dl.reader.catalog");
-      if (from?.readerId === book.readerId && from?.bookId === bookId && from?.token === entry.get("from")) {
-        setCatalog(from);
-      }
       if (resume && token === resume.token && resume.readerId === book.readerId && resume.bookId === bookId &&
           resume.groupId === groupId && validPosition(resume.position)) {
         const { position, panel } = resume;
@@ -218,7 +213,6 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
           setIncoming(restored);
           hit ??= restored.hit;
         }
-        setCatalog(resume.catalog);
         setInitialSize(resume.font);
         session.current = { visible: position, confirmed: saved, recent: [], preview: resume.preview };
         setTarget({ ...position, reason: "resume", time: performance.now(),
@@ -376,36 +370,30 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
   }, [cache, origin]);
 
   useEffect(() => {
-    const form = document.getElementById("reader-catalog") as HTMLFormElement | null;
-    if (!form) return;
-    const field = form.elements.namedItem("q") as HTMLInputElement;
-    field.value = catalog ? new URL(catalog.url, location.origin).searchParams.get("q") ?? "" : "";
-  }, [catalog]);
-
-  // A return from a new catalog search is distinct from a normal "continue" link.
-  useEffect(() => {
-    const form = document.getElementById("reader-catalog");
-    if (!form || !displayed) return;
-    function remember() {
-      const current = session.current;
-      if (!current || !displayed) return;
-      const token = crypto.randomUUID();
-      const selected = selectedHit(panel);
-      const position = selected && displayed.target.hit === selected ? selected.position : current.visible;
-      const snapshot: Resume = {
-        token, readerId: readerId.current, bookId, groupId, position, panel, incoming, preview: current.preview, catalog,
-        font: Number(document.querySelector<HTMLSelectElement>("#reader-font select")?.value ?? 1.15),
-      };
-      try {
-        sessionStorage.setItem("dl.reader.resume", JSON.stringify(snapshot));
-        history.replaceState({ ...history.state, readerResume: token }, "");
-      } catch {
-        setWarning("Браузер не смог сохранить поиск в этой вкладке.");
-      }
+    if (!quiet) return;
+    function restore(event: KeyboardEvent) {
+      if (event.key === "Escape" || event.key === "Tab") setQuiet(false);
     }
-    form.addEventListener("submit", remember);
-    return () => form.removeEventListener("submit", remember);
-  }, [bookId, groupId, displayed, panel, catalog, incoming]);
+    document.addEventListener("keydown", restore);
+    return () => document.removeEventListener("keydown", restore);
+  }, [quiet]);
+
+  function remember() {
+    const current = session.current;
+    if (!current || !displayed) return;
+    const token = crypto.randomUUID();
+    const position = selected && displayed.target.hit === selected ? selected.position : current.visible;
+    const snapshot: Resume = {
+      token, readerId: readerId.current, bookId, groupId, position, panel, incoming,
+      preview: current.preview, font: initialSize,
+    };
+    try {
+      sessionStorage.setItem("dl.reader.resume", JSON.stringify(snapshot));
+      history.replaceState({ ...history.state, readerResume: token }, "");
+    } catch {
+      setWarning("Браузер не смог сохранить поиск в этой вкладке.");
+    }
+  }
 
   async function checkSearch(signal: AbortSignal) {
     try { setAvailability((await cache.check(signal)).searchAvailability); }
@@ -431,12 +419,12 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
     setPanel(next);
   }
 
-  function navigate(sectionId: string | null, reason: Turn, offset: Destination["offset"] = 0, hit?: PassageHit) {
+  function navigate(sectionId: string | null, reason: Turn, offset: Destination["offset"] = 0, hit?: PassageHit, pageHint?: number) {
     if (!sectionId) return;
     activeRequest.current?.abort();
     setLoading(true);
     if (hit) setVerified(undefined);
-    setTarget({ sectionId, offset, reason, time: performance.now(), hit });
+    setTarget({ sectionId, offset, reason, time: performance.now(), hit, pageHint });
   }
 
   function retry() {
@@ -453,17 +441,41 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
   }
 
   const selected = selectedHit(panel);
-  const back = catalog && new URL(catalog.url, location.origin);
-  if (back && catalog) back.hash = "return-" + catalog.token;
+  const preview = progress?.preview && <div role="group" data-preview aria-label="Место чтения">
+    {origin && <span className="place-return">
+      <button type="button" aria-describedby="place-hint" aria-label="Вернуться к месту чтения" disabled={loading}
+        onClick={() => navigate(origin.sectionId, "return", origin.offset)}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+            strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m9 4-6 6 6 6M3 10h11a6 6 0 0 1 6 6v3"/></svg>
+        </button>
+      <span id="place-hint" role="tooltip">
+        <strong>{hint?.title ?? "Место чтения"}</strong>{hint?.excerpt}
+      </span>
+    </span>}
+    <button type="button" disabled={loading} onClick={() =>
+      commit(acceptTurn(progress, progress.visible, "adopt", performance.now()))}>Читать отсюда</button>
+  </div>;
 
   return (
     <div className="reader-layout" hidden={checking}>
-      <main className="reader-main">
-        <nav className="reader-back" aria-label="Навигация по книге">
-          {back?.origin === location.origin && back.pathname === "/"
-            ? <a href={back.href}>← К результатам</a> : <a href={`/books/${bookId}`}>← К карточке книги</a>}
-        </nav>
-        <h1 className="reader-title">{title}</h1>
+      <main className="reader-main" data-quiet={quiet || undefined} onClick={event => {
+        if (!displayed || panel.open || !window.getSelection()?.isCollapsed) return;
+        const el = event.target as Element;
+        if (el.closest("button, a, nav, header, dialog, input, [role=alert], .catalog-passage, img")) return;
+        if (quiet || el === event.currentTarget || el.matches(".reader-sheet, .reader-window, article")) setQuiet(!quiet);
+      }}>
+        <header className="reader-header">
+          <a href={`/books/${bookId}`} onClick={remember} aria-label="К карточке книги" title="К карточке книги">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor"
+              strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+            <span>К карточке книги</span>
+          </a>
+          <h1 className="reader-title" title={title}>{displayed?.section.title || title}</h1>
+          <div className="reader-tools">
+            <div id="reader-search-actions" />
+            <div id="reader-bookmark-actions" />
+          </div>
+        </header>
         {error && <div role="alert"><p>{error}</p><button type="button" onClick={retry}>Повторить</button></div>}
         {loading && <p data-loading role="status">Загружаем раздел…</p>}
         {(displayed?.warning || warning) && <p role="status">{displayed?.warning || warning}</p>}
@@ -475,29 +487,14 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
           </div>}
           <ReaderViewport section={displayed.section} offset={displayed.offset} content={body}
             initialSize={initialSize} selection={(panel.open && selected === verified) || verified === incoming?.hit ? verified : undefined}
-            onVisible={recordPage}
-            onTurn={(offset, direction) => navigate(displayed.section.id, direction, offset)}
+            onVisible={recordPage} onSizeChange={setInitialSize} preview={preview}
+            onHide={() => { if (panel.open) updatePanel({ ...panel, open: false }); setQuiet(true); }}
+            pageHint={displayed.target.pageHint}
+            onTurn={(offset, direction, page) => navigate(displayed.section.id, direction, offset, undefined, page)}
             onBoundary={direction => direction === "previous"
               ? navigate(displayed.section.previousSectionId, "previous", "end") : navigate(displayed.section.nextSectionId, "next")} />
-          {progress?.preview && <nav data-preview aria-label="Место чтения">
-            {origin && <span className="place-return">
-              <button type="button" aria-describedby="place-hint" disabled={loading}
-                onClick={() => navigate(origin.sectionId, "return", origin.offset)}>Вернуться к месту чтения</button>
-              <span id="place-hint" role="tooltip">
-                <strong>{hint?.title ?? "Место чтения"}</strong>{hint?.excerpt}
-              </span>
-            </span>}
-            <button type="button" disabled={loading} onClick={() =>
-              commit(acceptTurn(progress, progress.visible, "adopt", performance.now()))}>Читать отсюда</button>
-          </nav>}
           {canBookmark && !loading && <BookmarkControls key={displayed.section.id} api={api}
             section={displayed.section} offset={progress?.visible.offset ?? displayed.offset} groupId={groupId} content={body} />}
-          <nav className="reader-actions" aria-label="Соседние разделы">
-            <button type="button" disabled={!displayed.section.previousSectionId}
-              onClick={() => navigate(displayed.section.previousSectionId, "previous")}>Предыдущий раздел</button>
-            <button type="button" disabled={!displayed.section.nextSectionId}
-              onClick={() => navigate(displayed.section.nextSectionId, "next")}>Следующий раздел</button>
-          </nav>
         </>}
       </main>
       {displayed && !checking && <FragmentSearch key={readerId.current} readerId={readerId.current}

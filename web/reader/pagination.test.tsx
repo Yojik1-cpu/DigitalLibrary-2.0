@@ -48,6 +48,13 @@ async function checkPagination() {
   const box = host.querySelector<HTMLElement>(".reader-window")!;
   box.style.setProperty("--page-height", "360px");
   const label = () => host.querySelector('[aria-live="polite"]')?.textContent ?? "";
+  const press = (name: string) => {
+    const button = host.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
+    assert(!!button && !button.disabled, "Missing button " + name);
+    button.click();
+  };
+  const key = (key: string, extra?: KeyboardEventInit) =>
+    (document.activeElement ?? document).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, ...extra }));
   const results: string[] = [];
   async function checkAnchor(name: string) {
     await settled();
@@ -72,10 +79,18 @@ async function checkPagination() {
   await checkAnchor("320px");
   host.style.width = "640px";
   await checkAnchor("640px");
-  const select = host.querySelector("select")!;
-  select.value = "1.5";
-  select.dispatchEvent(new Event("change", { bubbles: true }));
+  assert(!host.querySelector(".reader-popover"), "Settings should start closed");
+  press("Размер шрифта");
+  await settled();
+  host.querySelector<HTMLButtonElement>('[aria-label="Обычный"]')!.focus();
+  key("Escape");
+  await settled();
+  assert(!host.querySelector(".reader-popover"), "Escape should close settings");
+  press("Размер шрифта");
+  await settled();
+  press("Крупный");
   await checkAnchor("large type");
+  assert(content.current!.style.fontSize === "1.5rem" && !host.querySelector(".reader-popover"), "Font selection");
   const img = content.current!.querySelector("img")!;
   img.src = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="180"/>');
   await img.decode();
@@ -92,10 +107,10 @@ async function checkPagination() {
   assert(bookmark?.offset === offset && bookmark.endOffset === offset + 2, "Selected emoji range");
   selection.removeAllRanges();
   assert(turns.length === 0, "Reflow must not save a new position");
-  host.querySelectorAll("button")[1].click();
+  press("Вперёд");
   await settled();
   assert(current > offset && turns.length > 0, "Next page must advance");
-  host.querySelectorAll("button")[0].click();
+  press("Назад");
   await settled();
   assert(current <= offset && current < turns[0], "Previous page must return");
   assert(pageAt([0, 4, 8], 4) === 1 && pageAt([0, 4, 8], 10) === 2, "Half-open pages");
@@ -117,11 +132,81 @@ async function checkPagination() {
   assert(!host.querySelector("[data-passage-line]"), "Old line");
   assert(CSS.highlights.get("passage")?.values().next().value?.toString() === "моря" &&
     content.current!.querySelector("em")?.textContent === "ря", "Inline markup lost");
+  const single = host.querySelector<HTMLInputElement>('input[type="range"]');
+  assert(single?.disabled === true && single.value === "1" && single.max === "1", "Single-page slider must be disabled");
   root.render(<ReaderViewport section={{ ...inline, plainText: "Несовпадение" }} offset={2} content={content}
     onTurn={() => {}} selection={mark} />);
   await settled();
+  assert(!host.querySelector('input[type="range"]'), "Cannot offer page jumps without text positions");
   assert(!CSS.highlights.has("passage") && !!host.querySelector('[role="status"]') &&
     !!content.current!.querySelector("em"), "Unreliable highlight must be rejected");
+
+  const plate = `<img style="display:block;break-before:column" src="${img.src}" alt="Карта">`;
+  const illustrated = { ...section, plainText: "Начало Конец", nextSectionId: "25",
+    safeHtml: `<p>Начало</p>${plate}${plate}<p style="break-before:column">Конец</p>${plate}` };
+  let boundary = "";
+  function showPage(offset: number, pageHint?: number) {
+    root.render(<ReaderViewport section={illustrated} offset={offset} pageHint={pageHint} content={content}
+      onTurn={(start, _, page) => showPage(start, page)} onBoundary={direction => { boundary = direction; }} />);
+  }
+  showPage(0);
+  await settled();
+  const disabled = (name: string) => host.querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)?.disabled;
+  assert(disabled("В начало раздела") === true && disabled("Назад") === true, "Missing first-page stops");
+  for (const n of [1, 2, 3, 4, 5]) {
+    assert(label() === `Страница ${n} из 5`, "Missing plate or text on page " + n);
+    assert(Math.abs(box.scrollLeft - (n - 1) * box.clientWidth) <= 1, "Wrong column " + n);
+    if (n === 5) break;
+    press("Вперёд");
+    await settled();
+  }
+  press("Вперёд");
+  assert(boundary === "next", "Trailing illustration must lead to next chapter");
+  for (const n of [4, 3, 2, 1]) {
+    press("Назад");
+    await settled();
+    assert(label() === `Страница ${n} из 5`, "Reverse turn stalled on page " + n);
+  }
+  press("В конец раздела");
+  await settled();
+  assert(label() === "Страница 5 из 5", "Jump to last");
+  assert(disabled("В конец раздела") === true && disabled("Вперёд") === false, "Last page must allow crossing a boundary");
+  press("В начало раздела");
+  await settled();
+  assert(label() === "Страница 1 из 5", "Jump to first");
+  press("Перейти к странице");
+  await settled();
+  const input = host.querySelector<HTMLInputElement>('input[name="page"]')!;
+  assert(document.activeElement === input, "Missing keyboard focus");
+  key("ArrowRight");
+  await settled();
+  assert(label() === "Страница 1 из 5", "Arrow in the input turned the page");
+  input.value = "0";
+  assert(!input.checkValidity(), "Zero accepted");
+  input.value = "6";
+  assert(!input.checkValidity(), "Invalid page accepted");
+  input.value = "3";
+  input.form!.requestSubmit();
+  await settled();
+  assert(label() === "Страница 3 из 5", "Jump to second consecutive plate");
+  for (const modifier of ["ctrlKey", "altKey", "metaKey", "shiftKey", "isComposing"]) {
+    key("ArrowRight", { [modifier]: true });
+    await settled();
+    assert(label() === "Страница 3 из 5", "Shortcut turned the page: " + modifier);
+  }
+  key("ArrowRight");
+  await settled();
+  assert(label() === "Страница 4 из 5", "Keyboard turn");
+  key("ArrowLeft");
+  await settled();
+  assert(label() === "Страница 3 из 5", "Keyboard reverse");
+  const slider = host.querySelector<HTMLInputElement>('input[type="range"]')!;
+  assert(slider.min === "1" && slider.max === "5" && slider.value === "3" && !slider.disabled, "Slider range");
+  assert(slider.getAttribute("aria-valuetext") === "3 из 5", "Slider value");
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(slider, "2");
+  slider.dispatchEvent(new Event("input", { bubbles: true }));
+  await settled();
+  assert(label() === "Страница 2 из 5", "Slider missed illustration");
   root.unmount();
   return results.join("; ");
 }

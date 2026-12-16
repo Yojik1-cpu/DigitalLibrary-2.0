@@ -6,22 +6,10 @@
     <title>{{bookTitle}} · Digital Library</title>
     <!--SITE_ASSETS-->
     <style>
-      .reader-page { background: #fafaf9; }
-      .reader-header { position: sticky; inset-block-start: 0; z-index: 3; }
-      .reader-bookmark-slot:empty { display: none; }
-      .reader-bookmark-trigger {
-        inline-size: 2rem; block-size: 2rem; display: grid; place-items: center; padding: 0;
-        border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--ink);
-      }
-      .reader-bookmark-trigger:hover { border-color: #c9c9cb; background: var(--warm); }
-      .reader-bookmark-trigger:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
       .reader-bookmark-trigger::before {
         content: ""; inline-size: 14px; block-size: 17px; background: currentColor;
         clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%, 0 0,
           12% 10%, 12% 83%, 50% 63%, 88% 83%, 88% 10%, 12% 10%);
-      }
-      @media (pointer: coarse) {
-        .reader-bookmark-trigger { inline-size: 2.5rem; block-size: 2.5rem; }
       }
       .reader-bookmark-dialog {
         box-sizing: border-box; width: min(28rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem);
@@ -41,26 +29,6 @@
     </style>
   </head>
   <body class="reader-page">
-    <header class="site-header reader-header">
-      <div class="topbar">
-        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span>Digital Library</span></a>
-        <form id="reader-catalog" action="/" method="get" role="search" aria-label="Поиск книг">
-          <label for="catalog-query">Каталог</label>
-          <input id="catalog-query" type="search" name="q" placeholder="Название или автор…" autocomplete="off">
-          <button type="submit" aria-label="Найти книги">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-              stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
-              <circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/>
-            </svg>
-          </button>
-        </form>
-        <nav class="site-navigation" aria-label="Главная навигация">{{navigation}}</nav>
-        <div id="reader-font"></div>
-        <div id="reader-search-actions"></div>
-        <div id="reader-bookmark-actions" class="reader-bookmark-slot"></div>
-        {{account}}
-      </div>
-    </header>
     <div id="reader" data-book-id="{{bookId}}" data-book-title="{{bookTitle}}"></div>
     <noscript>Для чтения книги включите JavaScript.</noscript>
     <script type="module" src="./main.tsx"></script>

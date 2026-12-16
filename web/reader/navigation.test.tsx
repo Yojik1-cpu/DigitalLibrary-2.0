@@ -94,7 +94,8 @@ async function checkNavigation() {
   document.body.append(host);
   let root = createRoot(host);
   const click = (name: string) => {
-    const button = Array.from(host.querySelectorAll("button")).find(b => b.textContent === name);
+    const button = Array.from(host.querySelectorAll("button")).find(b =>
+      b.getAttribute("aria-label") === name || b.textContent === name);
     assert(!!button && !button.disabled, "Missing control: " + name);
     button.click();
   };
@@ -110,12 +111,40 @@ async function checkNavigation() {
     await displayed(id);
   };
   try {
+    sessionStorage.setItem("dl.reader.catalog", JSON.stringify({ readerId: "31", bookId: "7", url: "/?q=book", token: "shelf" }));
+    history.replaceState(null, "", "/navigation?from=shelf");
     root.render(<Reader bookId="7" title="Проверка" />);
     await displayed("1");
+    assert(host.querySelector(".reader-header a")?.getAttribute("href") === "/books/7", "Exit must open the book card even from search");
+    assert(!!host.querySelector("#reader-search-actions button") && !!host.querySelector("#reader-bookmark-actions button"),
+      "Reader tools missing");
+    const main = host.querySelector("main")!;
+    const sheet = host.querySelector<HTMLElement>(".reader-window")!;
+    const wide = sheet.clientHeight;
+    host.style.width = "390px";
+    await until(() => sheet.clientWidth <= 390 && sheet.clientHeight > 200, "Phone text area collapsed");
+    host.style.width = "";
+    main.click();
+    await until(() => !host.querySelector<HTMLElement>(".reader-header")!.offsetHeight &&
+      sheet.clientHeight > wide, "Hide controls");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await until(() => !!host.querySelector<HTMLElement>(".reader-header")!.offsetHeight, "Show controls");
     assert(place()?.sectionId === "1", "First display did not save locally");
     await until(() => reads.has("2"), "Missing neighbour prefetch");
-    click("Следующий раздел");
+    const number = () => host.querySelector(".reader-actions [aria-live]")?.textContent;
+    click("В конец раздела");
+    await until(() => preview() && !host.querySelector("[data-loading]"), "Jump should offer return");
+    assert(place().offset === 0, "Jump overwrote the reading position");
+    click("Вернуться к месту чтения");
+    await until(() => !preview() && host.querySelector(".reader-window")!.scrollLeft === 0, "Jump back");
+    while (shown() === "Раздел 1") {
+      const current = number();
+      click("Вперёд");
+      await until(() => shown() !== "Раздел 1" || number() !== current, "Forward stalled");
+    }
     await displayed("2");
+    if (preview()) click("Читать отсюда");
+    await until(() => !preview(), "Adopt after fast turning");
     await until(() => reads.has("3"), "Missing second neighbour prefetch");
     assert(reads.get("2") === 1 && imageReads === 1, "Neighbour and image must be reused");
     click("Вперёд");
@@ -163,7 +192,7 @@ async function checkNavigation() {
     click("Читать отсюда");
     await until(() => place("77").sectionId === "2", "Adoption");
     await mount("?groupId=78&sectionId=3&offset=0","3");
-    assert(preview() && !place("78") && !host.textContent?.includes("Вернуться к месту чтения"), "Invented a return position");
+    assert(preview() && !place("78") && !host.querySelector('[aria-label="Вернуться к месту чтения"]'), "Invented a return position");
     await mount("?entry=continue&groupId=77","2");
     assert(place().offset > 0 && !place("78"), "Place isolation");
     readerId = "32";
@@ -237,6 +266,7 @@ async function checkNavigation() {
     assert(reads.get("2") === evicted + 1, "Section LRU did not evict the oldest entry");
     cache.clear();
   } finally {
+    sessionStorage.removeItem("dl.reader.catalog");
     release();
     root.unmount();
     clear();
