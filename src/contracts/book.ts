@@ -1,3 +1,5 @@
+import type { Availability } from "./search.js";
+
 export type BookId = string;
 export type SectionId = string;
 
@@ -47,6 +49,8 @@ export type TocEntry = {
 };
 
 export type ReaderBook = {
+  readerId: string;
+  searchAvailability: Availability;
   firstSectionId: SectionId | null;
   role: "reader" | "librarian";
 };

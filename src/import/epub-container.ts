@@ -16,6 +16,8 @@ export type LoadedEpub =
       ok: true;
       opfPath: string;
       spine: EpubSpineItem[];
+      navPath: string | null;
+      ncxPath: string | null;
       files: ReadonlyMap<string, Buffer>;
     }
   | { ok: false; error: "format" | "read" };
@@ -67,6 +69,32 @@ function attr(node: XmlNode, name: string): string {
 
 function hasXmlExpansion(xml: string): boolean {
   return /<!DOCTYPE|<!ENTITY/i.test(xml);
+}
+
+function decodePathSegments(href: string): string[] | null {
+  try {
+    const segments = href.split("/").map((part) => decodeURIComponent(part));
+    return segments.some((part) => /[/\\\0]/.test(part))
+      ? null
+      : segments.filter((part) => part !== "" && part !== ".");
+  } catch {
+    return null;
+  }
+}
+
+export function resolveArchivePath(baseFile: string, href: string): string | null {
+  if (!href || /^(\/|[a-z][a-z0-9+.-]*:)/i.test(href)) return null;
+  const parts = decodePathSegments(href);
+  if (!parts) return null;
+  const segments = baseFile.split("/").slice(0, -1);
+  for (const part of parts) {
+    if (part === "..") {
+      if (segments.pop() === undefined) return null;
+    } else {
+      segments.push(part);
+    }
+  }
+  return segments.join("/") || null;
 }
 
 function readZip(
@@ -154,12 +182,15 @@ function readZip(
   });
 }
 
-function parseXml(bytes: Buffer, limits: UploadLimits): XmlNode | "read" {
-  if (bytes.length > limits.maxXmlBytes) {
-    return "read";
-  }
+export function checkedXmlSource(bytes: Buffer, limits: UploadLimits): string | null {
+  if (bytes.length > limits.maxXmlBytes) return null;
   const xml = bytes.toString("utf8");
-  if (hasXmlExpansion(xml)) {
+  return hasXmlExpansion(xml) ? null : xml;
+}
+
+function parseXml(bytes: Buffer, limits: UploadLimits): XmlNode | "read" {
+  const xml = checkedXmlSource(bytes, limits);
+  if (xml === null) {
     return "read";
   }
   try {
@@ -198,7 +229,7 @@ function spineFromPackage(
   opfBytes: Buffer,
   entries: ReadonlyMap<string, Buffer>,
   limits: UploadLimits,
-): EpubSpineItem[] | "read" {
+): { spine: EpubSpineItem[]; navPath: string | null; ncxPath: string | null } | "read" {
   const parsed = parseXml(opfBytes, limits);
   if (parsed === "read") {
     return "read";
@@ -212,21 +243,18 @@ function spineFromPackage(
     return "read";
   }
   const manifest = new Map<string, string>();
+  let navPath: string | null = null;
   for (const item of asNodes(packageNode.manifest.item)) {
     const id = attr(item, "id");
-    const href = attr(item, "href").split("#")[0] ?? "";
-    if (!id || !href || !isSafeZipPath(href) || href.split("/").includes("..")) {
-      return "read";
-    }
-    const base = opfPath
-      .split("/")
-      .slice(0, -1)
-      .filter((part) => part.length > 0);
-    const resolved = [...base, ...href.split("/")].join("/");
-    if (!entries.has(resolved)) {
+    const href = attr(item, "href").split(/[?#]/, 1)[0];
+    const resolved = resolveArchivePath(opfPath, href);
+    if (!id || !resolved || !entries.has(resolved)) {
       return "read";
     }
     manifest.set(id, resolved);
+    if (navPath === null && attr(item, "properties").split(/\s+/).includes("nav")) {
+      navPath = resolved;
+    }
   }
   const spine = asNodes(packageNode.spine.itemref).map((item) => {
     const id = attr(item, "idref");
@@ -236,7 +264,11 @@ function spineFromPackage(
   if (spine.length === 0 || spine.some((item) => !item)) {
     return "read";
   }
-  return spine.filter((item): item is EpubSpineItem => item !== undefined);
+  return {
+    spine: spine.filter((item): item is EpubSpineItem => item !== undefined),
+    navPath,
+    ncxPath: manifest.get(attr(packageNode.spine, "toc")) ?? null,
+  };
 }
 
 export async function loadEpub(
@@ -272,11 +304,11 @@ export async function loadEpub(
   if (!opf) {
     return { ok: false, error: "read" };
   }
-  const spine = spineFromPackage(opfPath, opf, entries, limits);
-  if (spine === "read") {
+  const contents = spineFromPackage(opfPath, opf, entries, limits);
+  if (contents === "read") {
     return { ok: false, error: "read" };
   }
-  return { ok: true, opfPath, spine, files: entries };
+  return { ok: true, opfPath, ...contents, files: entries };
 }
 
 export async function inspectEpub(

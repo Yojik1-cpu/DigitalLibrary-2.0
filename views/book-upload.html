@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Загрузка EPUB · Digital Library</title>
+    <title>Загрузка книги · Digital Library</title>
     <link rel="stylesheet" href="/assets/library.css">
     <script src="/assets/library.js" defer></script>
   </head>
@@ -19,18 +19,18 @@
       <section class="page-heading">
         <div>
           <p class="eyebrow">Управление книгами</p>
-          <h1>Загрузить EPUB</h1>
-          <p class="page-description">Загрузите EPUB, чтобы проверить извлечённые данные перед сохранением книги.</p>
+          <h1>Загрузить книгу</h1>
+          <p class="page-description">Выберите файл. Перед сохранением вы сможете проверить и исправить данные книги.</p>
         </div>
       </section>
-      <section class="upload-panel" aria-label="Форма загрузки EPUB">
+      <section class="upload-panel" aria-label="Форма загрузки книги">
         <form class="upload-form" method="post" action="/manage-books/upload" enctype="multipart/form-data">
           <input type="hidden" name="_csrf" value="{{csrfToken}}">
           <label for="epub">Файл книги</label>
-          <input id="epub" class="upload-file-input" type="file" name="epub" accept=".epub,application/epub+zip" required>
-          <p class="upload-note">EPUB · до {{maxFileSizeMb}} МБ</p>
+          <input id="epub" class="upload-file-input" type="file" name="epub" accept=".epub,.fb2,application/epub+zip,application/x-fictionbook+xml" required>
+          <p class="upload-note">EPUB или FB2 · до {{maxFileSizeMb}} МБ</p>
           <p class="form-error" role="alert">{{error}}</p>
-          <button class="primary-button" type="submit">Проверить EPUB</button>
+          <button class="primary-button" type="submit">Проверить книгу</button>
         </form>
         <a class="upload-back" href="/manage-books">Назад к управлению книгами</a>
       </section>

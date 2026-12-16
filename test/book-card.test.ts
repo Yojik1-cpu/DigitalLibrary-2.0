@@ -63,6 +63,15 @@ test(
       assert.match(card.body, /href="\/">Вернуться в каталог/);
       assert.ok(card.body.includes(`href="/reader/${kolobokId}">Читать с начала`));
 
+      const detail = await app.inject({ url: `/books/${kolobokId}?view=dialog`, headers: { cookie } });
+      assert.equal(detail.statusCode, 200);
+      assert.match(detail.body, /data-book-detail/);
+      assert.match(detail.body, /Kolobok &lt;tale&gt;/);
+      assert.match(detail.body, /A &amp; bun/);
+      assert.match(detail.body, /data-group-picker-book=/);
+      assert.equal(detail.body.match(/id="group-picker-dialog"/g)?.length, 1);
+      assert.doesNotMatch(detail.body, /<html|<script|<tale>|Перейти к фрагменту/i);
+
       const guide = await database.pool.query<{ id: string }>(
         `INSERT INTO books (title, author, year, description, tags, open_count)
          VALUES ('Guide', 'People', 2020, 'About', ARRAY['folk'], 8)
@@ -78,10 +87,10 @@ test(
         [guideId],
       );
       await database.pool.query(
-        `INSERT INTO toc (book_id, section_id, ordinal, title, anchor)
+        `INSERT INTO toc (book_id, section_id, ordinal, title, anchor, text_offset, depth)
          VALUES
-           ($1, $2, 1, 'Start', 'start'),
-           ($1, $3, 2, 'End', 'end')`,
+           ($1, $2, 1, 'Start', 'start', 0, 0),
+           ($1, $3, 2, 'End', 'end', 7, 1)`,
         [guideId, sections.rows[0].id, sections.rows[1].id],
       );
 
@@ -91,6 +100,9 @@ test(
         headers: { cookie },
       });
       assert.equal(guideCard.statusCode, 200);
+      const guideDialog = await app.inject({ url: `/books/${guideId}?view=dialog`, headers: { cookie } });
+      assert.match(guideDialog.body, /Содержание/);
+      assert.match(guideDialog.body, /offset=7/);
       assert.match(guideCard.body, /class="author">People</);
       assert.match(guideCard.body, /class="year">2020</);
       assert.match(guideCard.body, /folk/);
@@ -104,7 +116,9 @@ test(
         guideCard.body,
         new RegExp(`data-section-id="${sections.rows[1].id}"`),
       );
-      assert.ok(guideCard.body.includes(`/reader/${guideId}?sectionId=${sections.rows[1].id}&amp;offset=0`));
+      assert.ok(guideCard.body.includes(`/reader/${guideId}?sectionId=${sections.rows[0].id}&amp;offset=0`));
+      assert.ok(guideCard.body.includes(`/reader/${guideId}?sectionId=${sections.rows[1].id}&amp;offset=7`));
+      assert.match(guideCard.body, /data-depth="1"/);
 
       await app.inject({
         method: "GET",

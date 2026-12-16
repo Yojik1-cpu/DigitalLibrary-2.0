@@ -24,13 +24,42 @@ type BookRow = {
 type TocRow = {
   section_id: string;
   title: string;
-  anchor: string | null;
+  text_offset: number;
+  depth: number;
 };
 
 const templatePath = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../../views/card.html",
 );
+
+// Use the same illustration on the shelf and in the book dialog.
+const landscapes = [
+  ["M0 78Q45 57 90 74T200 66", "M0 89Q60 120 124 90T200 93", "M0 122Q48 92 116 122T200 119"],
+  ["M0 64Q80 47 200 98", "M0 138Q60 68 200 63", "M0 97Q61 95 166 155H200"],
+  ["M0 81H200", "M0 95Q37 89 98 99T200 85", "M0 110Q71 125 124 116T200 113"],
+  ["M0 106Q40 115 83 63T200 55", "M0 102Q43 133 119 74T200 51", "M0 77Q35 75 78 120T200 110"],
+  ["M0 91 45 63 84 78 151 52 200 76", "M0 70 53 89 97 82 174 111 200 98", "M0 125 50 108 72 112 139 85 200 76"],
+  ["M0 61Q60 50 102 73T200 77", "M0 80 36 95 92 91 124 78 200 54", "M0 105 85 121 150 100 200 108"],
+];
+
+export function coverStyle(book: Pick<BookRow, "id" | "title">): number {
+  return (Number(BigInt(book.id) % BigInt(landscapes.length)) + book.title.charCodeAt(0)) % landscapes.length;
+}
+
+export function coverContents(book: Pick<BookRow, "author" | "title">, variant: number): string {
+  const author = book.author ? `<small>${escapeHtml(book.author)}</small>` : "";
+  const [back, middle, front] = landscapes[variant];
+  const titleClass = book.title.length > 20 ? ' class="long-title"' : "";
+  return `${author}<span${titleClass}>${escapeHtml(book.title)}</span>
+    <svg aria-hidden="true" viewBox="0 0 200 154" focusable="false">
+      <circle cx="${variant % 2 ? 55 : 143}" cy="${48 + variant * 3}" r="${22 + variant}" fill="var(--sun)"/>
+      <path d="${back}V155H0Z" fill="var(--far)"/>
+      <path d="${middle}V155H0Z" fill="var(--mid)"/>
+      <path d="${front}V155H0Z" fill="var(--near)"/>
+      <path transform="translate(${variant % 2 ? 124 : 34} 37)" d="M0 1q5 -2 9 2q3 -5 9 -5M21 13q4 -2 7 1q3 -4 7 -4" fill="none" stroke="currentColor" stroke-width="1.25"/>
+    </svg>`;
+}
 
 function filled(value: string | null): string | null {
   return value && /\S/.test(value) ? value : null;
@@ -54,8 +83,8 @@ function contentsMarkup(bookId: string, entries: readonly TocRow[]): string {
     return "";
   }
   const items = entries.map((entry) => {
-    const url = `/reader/${encodeURIComponent(bookId)}?sectionId=${encodeURIComponent(entry.section_id)}&offset=0`;
-    return `<li data-section-id="${escapeHtml(entry.section_id)}"><a href="${escapeHtml(url)}">${escapeHtml(entry.title)}</a></li>`;
+    const url = `/reader/${encodeURIComponent(bookId)}?sectionId=${encodeURIComponent(entry.section_id)}&offset=${entry.text_offset}`;
+    return `<li data-section-id="${escapeHtml(entry.section_id)}" data-depth="${entry.depth}" style="margin-inline-start:${entry.depth}em"><a href="${escapeHtml(url)}">${escapeHtml(entry.title)}</a></li>`;
   });
   return `<section class="contents"><h2>Содержание</h2><ol>${items.join("")}</ol></section>`;
 }
@@ -67,11 +96,9 @@ function cardMarkup(
   updated: boolean,
   groupCreated: boolean,
   groupUpdated: boolean,
+  dialog: boolean,
 ): string {
-  const numericId = Number.parseInt(book.id, 10);
-  const coverVariant = Number.isSafeInteger(numericId)
-    ? Math.abs(numericId) % 6
-    : 0;
+  const coverVariant = coverStyle(book);
   const year = book.year === null ? "" : `<p class="year">${escapeHtml(String(book.year))}</p>`;
   const editLink =
     role === "librarian"
@@ -89,19 +116,20 @@ function cardMarkup(
     : groupUpdated
       ? `<p class="form-success" role="status">Список групп обновлён.</p>`
       : "";
-  return `<article class="book-detail">
-    <div class="book-card-actions">
-      <a class="text-button book-back" href="/">Вернуться в каталог</a>
+  const actions = `<div class="book-card-actions">
+      ${dialog ? "" : '<a class="text-button book-back" href="/">Вернуться в каталог</a>'}
       <a class="text-button" href="/reader/${escapeHtml(book.id)}">Читать с начала</a>
       ${role === "reader" ? `<a class="text-button" href="/reader/${escapeHtml(book.id)}?entry=continue">Продолжить чтение</a>` : ""}
       ${groupButton}
       ${role === "reader" ? `<a class="text-button" href="/books/${escapeHtml(book.id)}/bookmarks">Закладки книги</a>` : ""}
-    </div>
+    </div>`;
+  return `<article class="book-detail"${dialog ? " data-book-detail" : ""}>
+    ${dialog ? "" : actions}
     <div class="book-summary">
-      <div class="book-detail-cover book-cover cover-${coverVariant}" aria-hidden="true"><span>${escapeHtml(book.title)}</span></div>
+      <div class="book-detail-cover book-cover cover-${coverVariant}" aria-hidden="true">${dialog ? coverContents(book, coverVariant) : `<span>${escapeHtml(book.title)}</span>`}</div>
       <div class="book-detail-info">
-        <p class="eyebrow">Карточка книги</p>
-        <h1>${escapeHtml(book.title)}</h1>
+        ${dialog ? `<h2 id="modal-title">${escapeHtml(book.title)}</h2>`
+          : `<p class="eyebrow">Карточка книги</p><h1>${escapeHtml(book.title)}</h1>`}
         ${paragraph("author", book.author)}
         ${year}
         ${paragraph("description", book.description)}
@@ -109,6 +137,7 @@ function cardMarkup(
         ${updatedNotice}
         ${editLink}
         ${groupFeedback}
+        ${dialog ? actions : ""}
       </div>
     </div>
     ${contentsMarkup(book.id, contents)}
@@ -125,7 +154,7 @@ export function registerBookCardRoutes(
 ): void {
   app.get<{
     Params: { bookId: string };
-    Querystring: { updated?: string; groupCreated?: string; groupUpdated?: string };
+    Querystring: { view?: string; updated?: string; groupCreated?: string; groupUpdated?: string };
   }>("/books/:bookId", async (request, reply) => {
     const access = await requireUser(request, options);
     if (isHttpError(access)) {
@@ -149,13 +178,13 @@ export function registerBookCardRoutes(
     }
 
     const contents = await options.database.query<TocRow>(
-      `SELECT section_id, title, anchor
+      `SELECT section_id, title, text_offset, depth
        FROM toc
        WHERE book_id = $1
        ORDER BY ordinal ASC`,
       [bookId],
     );
-    const template = await readFile(templatePath, "utf8");
+    const dialog = request.query.view === "dialog";
     const card = cardMarkup(
       book,
       contents.rows,
@@ -163,13 +192,14 @@ export function registerBookCardRoutes(
       request.query.updated === "1" && access.user.role === "librarian",
       request.query.groupCreated === "1" && access.user.role === "reader",
       request.query.groupUpdated === "1" && access.user.role === "reader",
+      dialog,
     );
-    reply.type("text/html; charset=utf-8");
+    reply.type("text/html; charset=utf-8").header("Cache-Control", "private, no-store");
+    const detail = `${card}${access.user.role === "reader" ? '<dialog class="group-picker-dialog" id="group-picker-dialog" aria-label="Добавить книгу в группу"><div data-group-picker-content role="status">Загрузка списка групп…</div></dialog>' : ""}`;
+    if (dialog) return detail;
+    const template = await readFile(templatePath, "utf8");
     return renderApplicationPage(
-      template.replace(
-        "{{card}}",
-        `${card}${access.user.role === "reader" ? '<dialog class="group-picker-dialog" id="group-picker-dialog" aria-label="Добавить книгу в группу"><div data-group-picker-content role="status">Загрузка списка групп…</div></dialog>' : ""}`,
-      ),
+      template.replace("{{card}}", () => detail),
       {},
       access.user.role,
       "catalog",

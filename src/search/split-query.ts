@@ -15,12 +15,13 @@ type KnownValue = {
   values: string[];
 };
 
-function words(value: string): string[] {
-  return value.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
+export function catalogTokens(value: string): string[] {
+  return value.normalize("NFKC").toLowerCase().replaceAll("ё", "е")
+    .match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
 }
 
 export function splitCatalogQuery(input: string, vocabulary: CatalogVocabulary): CatalogQuery {
-  const tokens = words(input);
+  const tokens = catalogTokens(input);
   const filters: CatalogFilters = {};
   const remainder: string[] = [];
   if (tokens.length === 0) {
@@ -31,7 +32,7 @@ export function splitCatalogQuery(input: string, vocabulary: CatalogVocabulary):
   for (const field of fields) {
     const valuesBySpelling = new Map<string, KnownValue>();
     for (const value of vocabulary[field]) {
-      const valueWords = words(value);
+      const valueWords = catalogTokens(value);
       if (valueWords.length === 0) {
         continue;
       }
@@ -62,4 +63,16 @@ export function splitCatalogQuery(input: string, vocabulary: CatalogVocabulary):
     }
   }
   return { filters, meaning: remainder.join(" ") };
+}
+
+/** Only check the bounded trigram shortlist, never every word in the catalog. */
+export function oneEdit(left: string, right: string): boolean {
+  if (!/^\p{L}{5,}$/u.test(left) || !/^\p{L}{5,}$/u.test(right) || left === right) return false;
+  const a = Array.from(left);
+  const b = Array.from(right);
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (a[i] === b[i]) i++;
+  return a.slice(i + Number(a.length >= b.length)).join("") ===
+    b.slice(i + Number(b.length >= a.length)).join("");
 }

@@ -23,10 +23,11 @@
           <p class="page-description">Исправьте сведения, если нужно. Книга появится в каталоге после сохранения.</p>
         </div>
       </section>
-      <section class="upload-review-summary" aria-label="Содержимое EPUB">
+      <section class="upload-review-summary" aria-label="Содержимое книги">
         <h2>Содержимое файла</h2>
         <p>Разделов: <strong>{{sectionCount}}</strong></p>
         <p>Иллюстраций: <strong>{{imageCount}}</strong></p>
+        <!-- book-contents -->
       </section>
       <section class="upload-panel upload-review-panel" aria-label="Метаданные книги">
         <form class="metadata-form" method="post" action="/manage-books/review/{{draftId}}/save">

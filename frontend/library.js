@@ -183,9 +183,485 @@ document.addEventListener("submit", async (event) => {
         credentials: "same-origin",
       });
       if (!response.ok) throw new Error("Unable to sign out.");
+      try {
+        sessionStorage.removeItem("dl.reader.resume");
+        sessionStorage.removeItem("dl.reader.catalog");
+      } catch {}
       window.location.assign("/login");
     } catch (error) {
       window.alert(error instanceof Error ? error.message : "Не удалось выйти.");
     }
   }
 });
+
+for (const picker of document.querySelectorAll("[data-book-picker]")) {
+  const searchForm = picker.querySelector('form[method="get"]');
+  const fulfillmentForm = picker.querySelector('form[method="post"]');
+  const input = searchForm.elements.bookQuery;
+  const selection = fulfillmentForm.elements.book_id;
+  const send = fulfillmentForm.querySelector('button[type="submit"]');
+  const list = picker.querySelector('[role="listbox"]');
+  const status = picker.querySelector('[role="status"]');
+  let matches = [];
+  let activeIndex = -1;
+  let timer;
+  let searchController;
+
+  function highlight(index) {
+    list.children[activeIndex]?.setAttribute("aria-selected", "false");
+    activeIndex = index;
+    const option = list.children[index];
+    if (option) {
+      option.setAttribute("aria-selected", "true");
+      input.setAttribute("aria-activedescendant", option.id);
+      option.scrollIntoView({ block: "nearest" });
+    } else {
+      input.removeAttribute("aria-activedescendant");
+    }
+  }
+
+  function setOpen(open) {
+    list.hidden = !open;
+    input.setAttribute("aria-expanded", String(open));
+    if (!open) highlight(-1);
+  }
+
+  function choose(index) {
+    const book = matches[index];
+    if (!book) return;
+    const label = list.children[index].textContent;
+    input.value = label;
+    selection.replaceChildren(new Option(label, book.id, true, true));
+    selection.disabled = false;
+    send.disabled = false;
+    setOpen(false);
+    matches = [];
+    list.replaceChildren();
+  }
+
+  function scheduleSearch() {
+    clearTimeout(timer);
+    searchController?.abort();
+    setOpen(false);
+    matches = [];
+    list.replaceChildren();
+    selection.selectedIndex = -1;
+    selection.disabled = true;
+    send.disabled = true;
+    status.textContent = "";
+
+    const query = input.value.trim();
+    if (!query) return;
+    const controller = new AbortController();
+    searchController = controller;
+    timer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ q: query });
+        const response = await fetch(`/requests/books?${params}`, { signal: controller.signal });
+        if (!response.ok) throw new Error("Book search failed");
+        const books = await response.json();
+        if (controller.signal.aborted) return;
+
+        matches = books;
+        list.replaceChildren(...books.map(({ id, title }, index) => {
+          const option = document.createElement("div");
+          option.id = `${list.id}-${index}`;
+          option.setAttribute("role", "option");
+          option.setAttribute("aria-selected", "false");
+          option.dataset.index = String(index);
+          option.textContent = `${title} · ID ${id}`;
+          return option;
+        }));
+        if (books.length === 0) {
+          status.textContent = "Книги не найдены.";
+        } else if (document.activeElement === input) {
+          setOpen(true);
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          status.textContent = "Не удалось найти книги. Попробуйте ещё раз.";
+        }
+      }
+    }, 150);
+  }
+
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-controls", list.id);
+  input.setAttribute("aria-expanded", "false");
+  searchForm.querySelector('button[type="submit"]').hidden = true;
+  fulfillmentForm.hidden = false;
+  selection.hidden = true;
+  scheduleSearch();
+
+  searchForm.addEventListener("submit", (event) => event.preventDefault());
+  input.addEventListener("input", scheduleSearch);
+  input.addEventListener("focus", () => {
+    if (matches.length > 0) setOpen(true);
+  });
+  input.addEventListener("blur", () => setOpen(false));
+  input.addEventListener("keydown", (event) => {
+    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && matches.length > 0) {
+      event.preventDefault();
+      setOpen(true);
+      if (event.key === "ArrowDown") {
+        highlight(Math.min(activeIndex + 1, matches.length - 1));
+      } else {
+        highlight(activeIndex === -1 ? matches.length - 1 : Math.max(activeIndex - 1, 0));
+      }
+    } else if (event.key === "Enter" && !list.hidden && activeIndex >= 0) {
+      event.preventDefault();
+      choose(activeIndex);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      clearTimeout(timer);
+      searchController?.abort();
+      setOpen(false);
+      input.focus();
+    }
+  });
+  list.addEventListener("mousedown", (event) => event.preventDefault());
+  list.addEventListener("click", (event) => {
+    const option = event.target.closest('[role="option"]');
+    if (option) choose(Number(option.dataset.index));
+  });
+}
+
+const catalog = document.querySelector("[data-catalog-shelf]");
+if (catalog) {
+  const form = document.querySelector(".catalog-search");
+  const modal = document.querySelector("[data-book-modal]");
+  const content = modal.querySelector("[data-modal-content]");
+  const status = document.querySelector("[data-catalog-status]");
+  const main = document.querySelector("#catalog");
+  const semantic = main.querySelector("[data-semantic-shelf]");
+  const notice = main.querySelector("[data-search-notice]");
+  const jump = catalog.querySelector(".shelf-jump");
+  const field = form.elements.namedItem("q");
+  const readerId = main.dataset.reader;
+  const columns = () => Number(getComputedStyle(catalog).getPropertyValue("--columns"));
+  let width = columns();
+  let query = new URLSearchParams(location.search).has("q") ? field.defaultValue : undefined;
+  let sort = main.dataset.sort;
+  let revision = main.dataset.revision;
+  let resultId;
+  let generation = 0;
+  let controller = new AbortController();
+  let retried = false;
+  const pendingPage = { lexical: 0, semantic: 0 };
+  const branch = shelf => shelf === catalog ? "lexical" : "semantic";
+  const selector = shelf => shelf.querySelector("select");
+  const pageSize = shelf => columns() * Number(selector(shelf).value);
+  const sortLinks = main.querySelectorAll(".sort-options a");
+  const home = form.nextElementSibling;
+  function heading() {
+    document.body.dataset.mode = query ? "results" : "home";
+    if (query && form.parentElement === main) document.querySelector("[data-search-slot]").append(form);
+    if (!query && form.parentElement !== main) main.insertBefore(form, home);
+    for (const link of sortLinks) {
+      const by = link.dataset.order;
+      link.setAttribute("aria-current", by === sort ? "page" : "false");
+      link.href = "/?" + new URLSearchParams({ q: query || "", sort: by, size: String(pageSize(catalog)) });
+    }
+  }
+  function address() {
+    const params = new URLSearchParams({ page: catalog.dataset.page, size: catalog.dataset.size });
+    if (query !== undefined) { params.set("q", query); params.set("sort", sort); }
+    return "/?" + params;
+  }
+  function draw(shelf, data) {
+    const { total, page, size, markup } = data;
+    Object.assign(shelf.dataset, { total, page, size });
+    if (markup !== undefined) {
+      const list = shelf.querySelector("[data-books]");
+      const navigating = list.contains(document.activeElement);
+      list.innerHTML = markup;
+      if (navigating && !modal.open) shelf.querySelector("h2").focus();
+    }
+    selector(shelf).parentElement.hidden = !total;
+    if (shelf === catalog) {
+      const title = catalog.querySelector("h2");
+      title.firstChild.textContent = query ? "Совпадения " : "Все книги ";
+      title.querySelector("span").textContent = total;
+      if (markup !== undefined) history.replaceState(history.state, "", address());
+    } else {
+      shelf.hidden = jump.hidden = !total;
+      jump.querySelector("span").textContent = total;
+      shelf.querySelector("[data-count]").textContent = "Найдено книг — " + total;
+      const partial = "Некоторые книги ещё обрабатываются. Если не нашли нужную, попробуйте немного позже.";
+      const offline = "Часть поиска временно недоступна. Попробуйте ещё раз позже.";
+      const empty = !total && !Number(catalog.dataset.total) ? "Ничего не найдено. Попробуйте часть названия или фамилию автора." : "";
+      notice.textContent = data.status === "unavailable" ? offline :
+        data.partial || data.status === "indexing" ? partial : empty;
+    }
+    status.textContent = (shelf === catalog ? "Каталог" : "По смыслу") + ". Страница " + page + ". Найдено книг — " + total;
+  }
+
+  async function load(shelf, page, fresh = false) {
+    if (shelf === semantic && !query) return false;
+    const name = branch(shelf);
+    const expected = generation;
+    const serial = ++pendingPage[name];
+    const { signal } = controller;
+    const size = pageSize(shelf);
+    const params = new URLSearchParams({ view: "shelf", branch: name, sort, page: String(page), size: String(size) });
+    if (query !== undefined) params.set("q", query);
+    if (revision && !fresh) params.set("revision", revision);
+    if (shelf === semantic && resultId) params.set("resultId", resultId);
+    const outdated = () => signal.aborted || generation !== expected || pendingPage[name] !== serial;
+    try {
+      const response = await fetch("/api/search/catalog?" + params, { signal });
+      const data = await response.json();
+      if (outdated()) return false;
+      if (response.status === 409 && !retried) {
+        void start(query, true);
+        return false;
+      }
+      if (!response.ok || !Array.isArray(data.items) || typeof data.markup !== "string" ||
+          !Number.isInteger(data.total) || data.total < 0) throw new Error();
+      if (data.readerId !== readerId) { location.reload(); return false; }
+      if (shelf === semantic) {
+        resultId = data.resultId;
+        if (resultId && (sort !== params.get("sort") || size !== pageSize(shelf))) return load(shelf, 1);
+      } else {
+        revision = data.revision;
+      }
+      if (page > 1 && !data.items.length) return load(shelf, 1);
+      draw(shelf, data);
+      return true;
+    } catch {
+      if (!outdated()) notice.textContent = "Не удалось обновить результаты. Повторите поиск.";
+      return false;
+    }
+  }
+
+  async function start(next, retry = false) {
+    generation++;
+    const expected = generation;
+    controller.abort();
+    controller = new AbortController();
+    retried = retry;
+    if (!retry) sort = next ? "relevance" : "alphabetical";
+    const previous = query;
+    query = next;
+    notice.textContent = next ? "Ищем книги…" : "";
+    if (!await load(catalog, 1, true)) {
+      if (generation === expected) { query = previous; sort = sortLinks[0].getAttribute("aria-current") === "page" ? "relevance" : "alphabetical"; }
+      return;
+    }
+    if (generation !== expected) return;
+    const focused = form.contains(document.activeElement);
+    heading();
+    if (focused && !form.contains(document.activeElement)) field.focus({ preventScroll: true });
+    resultId = undefined;
+    semantic.hidden = jump.hidden = true;
+    semantic.querySelector("[data-books]").replaceChildren();
+    if (!next) return;
+    notice.textContent = "Ищем ещё книги для вас…";
+    await load(semantic, 1);
+  }
+
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    void start(field.value.trim());
+  });
+  function fitPage() {
+    if (modal.open) return;
+    for (const shelf of [catalog, semantic]) {
+      const size = pageSize(shelf);
+      const old = Number(shelf.dataset.size);
+      if (shelf.hidden || !Number(shelf.dataset.total) || size === old) continue;
+      const top = document.querySelector(".site-header").getBoundingClientRect().bottom;
+      const visible = [...shelf.querySelectorAll(".catalog-grid > li")].findIndex(book => book.getBoundingClientRect().bottom > top);
+      const first = (Number(shelf.dataset.page) - 1) * old + Math.max(0, visible);
+      void load(shelf, Math.floor(first / size) + 1);
+    }
+  }
+  const observer = new ResizeObserver(() => {
+    if (!modal.open && width !== columns()) { width = columns(); fitPage(); }
+  });
+  observer.observe(catalog);
+  for (const shelf of [catalog, semantic]) {
+    const select = selector(shelf);
+    const rows = Number(shelf.dataset.size) / width;
+    select.value = [1, 2, 4, 8].includes(rows) ? String(rows) : "1";
+    select.addEventListener("change", fitPage);
+    shelf.addEventListener("submit", event => {
+      if (!event.target.matches(".page-jump")) return;
+      event.preventDefault();
+      void load(shelf, Number(event.target.elements.namedItem("page").value));
+    });
+  }
+  main.addEventListener("click", event => {
+    const link = event.target.closest(".catalog-pages a, .sort-options a, .shelf-jump");
+    if (!link || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (link.hash) {
+      const title = document.querySelector(link.hash);
+      title.focus({ preventScroll: true });
+      title.scrollIntoView();
+      return;
+    }
+    const params = new URL(link.href).searchParams;
+    if (link.closest(".sort-options")) {
+      sort = params.get("sort");
+      heading();
+      void load(catalog, 1);
+      if (resultId) void load(semantic, 1);
+    } else {
+      void load(semantic.contains(link) ? semantic : catalog, Number(params.get("page") || 1));
+    }
+  });
+
+  async function initialize() {
+    heading();
+    draw(catalog, positionFromServer());
+    let saved;
+    try { saved = JSON.parse(sessionStorage.getItem("dl.reader.catalog")); } catch {}
+    const restore = saved && saved.readerId === readerId && saved.url === location.pathname + location.search &&
+      location.hash === "#return-" + saved.token;
+    if (restore) {
+      history.replaceState(history.state, "", saved.url);
+      resultId = saved.resultId;
+      selector(semantic).value = saved.rows || "1";
+    }
+    if (Number(catalog.dataset.size) !== pageSize(catalog)) fitPage();
+    if (query) {
+      notice.textContent = "Ищем ещё книги для вас…";
+      await load(semantic, restore ? saved.page : 1);
+    }
+    if (restore && generation === 0) scrollTo(0, saved.y);
+  }
+  function positionFromServer() {
+    return { page: Number(catalog.dataset.page), size: Number(catalog.dataset.size), total: Number(catalog.dataset.total) };
+  }
+  void initialize();
+  function remember(destination, bookId) {
+    const token = crypto.randomUUID();
+    try {
+      sessionStorage.setItem("dl.reader.catalog", JSON.stringify({
+        token, readerId, bookId, url: address(), y: scrollY, resultId,
+        page: Number(semantic.dataset.page || 1), rows: selector(semantic).value,
+      }));
+      destination.searchParams.set("from", token);
+    } catch { /* The unmodified link still opens the book. */ }
+  }
+  // Keep the address of this shelf in this tab, including its responsive page size.
+  modal.addEventListener("click", event => {
+    const link = event.target.closest('a[href^="/reader/"]');
+    if (!link || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey ||
+        event.shiftKey || event.altKey) return;
+    const destination = new URL(link.href);
+    const bookId = destination.pathname.match(/^\/reader\/(\d+)$/)?.[1];
+    if (!bookId) return;
+    remember(destination, bookId);
+    link.href = destination.href;
+  });
+
+  async function restoreReader() {
+    document.querySelector("[data-reading-link]")?.remove();
+    try {
+      const resume = JSON.parse(sessionStorage.getItem("dl.reader.resume") || "null");
+      if (!resume || !/^[1-9]\d*$/.test(resume.bookId)) return;
+      const params = new URLSearchParams();
+      if (resume.groupId) params.set("groupId", resume.groupId);
+      const response = await fetch("/api/books/" + resume.bookId + "/content?" + params, { cache: "no-store" });
+      if (!response.ok || (await response.json()).readerId !== resume.readerId) return;
+      params.set("resume", resume.token);
+      const link = document.createElement("a");
+      link.dataset.readingLink = "";
+      link.href = "/reader/" + resume.bookId + "?" + params;
+      link.textContent = "← К чтению";
+      document.querySelector(".page-heading").prepend(link);
+    } catch { /* No tab state or no access to the previous book. */ }
+  }
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) { location.reload(); return; }
+    void restoreReader();
+  });
+  window.addEventListener("pagehide", () => document.querySelector("[data-reading-link]")?.remove());
+
+  let opener;
+  let request;
+  modal.querySelector(".close-book").addEventListener("click", () => modal.close());
+  modal.addEventListener("close", () => {
+    if (modal.open) return;
+    request?.abort();
+    content.replaceChildren();
+    modal.removeAttribute("aria-labelledby");
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+    opener = null;
+    if (width !== columns()) {
+      width = columns();
+      fitPage();
+    }
+  });
+  function passageAction(detail, bookId, key, signal) {
+    const link = detail.querySelector('a[href^="/reader/"]');
+    if (!link) return;
+    const action = document.createElement("button");
+    action.className = "text-button passage-action";
+    action.type = "button";
+    action.textContent = "Перейти к фрагменту";
+    const note = document.createElement("span");
+    note.setAttribute("role", "status");
+    link.before(action, note);
+    action.addEventListener("click", async () => {
+      action.disabled = true;
+      try {
+        const params = new URLSearchParams({ branch: "semantic", source: "catalog", resultId: key });
+        const response = await fetch("/api/books/" + bookId + "/search?" + params, { signal });
+        if (!response.ok) {
+          note.textContent = response.status === 409 ? "Фрагмент устарел. Повторите поиск." : "Фрагмент недоступен.";
+          return;
+        }
+        const { hit } = await response.json();
+        if (signal.aborted || !modal.open) return;
+        const destination = new URL(link.href);
+        destination.search = new URLSearchParams({ source: "catalog", resultId: key,
+          sectionId: hit.position.sectionId, offset: String(hit.position.offset) });
+        remember(destination, bookId);
+        location.assign(destination);
+      } catch {
+        if (!signal.aborted) note.textContent = "Не удалось открыть фрагмент. Попробуйте ещё раз.";
+      } finally { action.disabled = false; }
+    });
+  }
+
+  main.addEventListener("click", async event => {
+    const link = event.target.closest("a.book-cover, a.book-title");
+    if (!link || !modal.showModal || event.defaultPrevented || event.button !== 0 ||
+        event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const key = semantic.contains(link) && link.closest("li[data-passage]") ? resultId : null;
+    opener = link;
+    request?.abort();
+    request = new AbortController();
+    const { signal } = request;
+    const url = new URL(link.href);
+    url.searchParams.set("view", "dialog");
+    content.innerHTML = '<p class="card-message" role="status">Открываем книгу…</p>';
+    modal.style.setProperty("--header-height", document.querySelector(".site-header").offsetHeight + "px");
+    modal.showModal();
+    try {
+      const response = await fetch(url, { signal });
+      if (!response.ok || response.redirected) throw new Error();
+      const fragment = new DOMParser().parseFromString(await response.text(), "text/html");
+      const detail = fragment.querySelector("article[data-book-detail]");
+      if (!detail) throw new Error();
+      if (signal.aborted || !modal.open) return;
+      if (key) passageAction(detail, url.pathname.split("/").pop(), key, signal);
+      content.replaceChildren(detail);
+      const groups = fragment.querySelector("dialog#group-picker-dialog");
+      if (groups) content.append(groups);
+      modal.setAttribute("aria-labelledby", "modal-title");
+    } catch {
+      if (signal.aborted || !modal.open) return;
+      const fallback = document.createElement("a");
+      fallback.href = link.href;
+      fallback.textContent = "Открыть на отдельной странице";
+      const message = content.querySelector(".card-message");
+      message.replaceChildren("Не удалось загрузить карточку. ", fallback);
+    }
+  });
+}

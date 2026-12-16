@@ -6,31 +6,10 @@
     <title>{{bookTitle}} · Digital Library</title>
     <!--SITE_ASSETS-->
     <style>
-      .reader-page { background: #fafaf9; }
-      .reader-header { position: sticky; inset-block-start: 0; z-index: 3; }
-      .reader-main { width: min(46rem, calc(100% - 2rem)); margin-inline: auto; padding-block: 1.5rem 2rem; }
-      .reader-back { margin-bottom: 1.25rem; }
-      .reader-back a { text-decoration: underline; text-underline-offset: .2em; }
-      .reader-title { font: 500 clamp(2rem, 5vw, 3.25rem)/1.15 Georgia, serif; overflow-wrap: anywhere; }
-      .reader-content { font: 1.15rem/1.65 Georgia, serif; overflow-wrap: anywhere; }
-      .reader-content img { max-width: 100%; height: auto; }
-      .reader-actions { display: flex; gap: .75rem; flex-wrap: wrap; margin-top: 2rem; }
-      .reader-main button { padding: .5rem .75rem; font: inherit; }
-      .reader-bookmark-slot:empty { display: none; }
-      .reader-header .topbar { gap: .5rem clamp(.5rem, 2vw, 1.5rem); }
-      .reader-bookmark-trigger {
-        inline-size: 2rem; block-size: 2rem; display: grid; place-items: center; padding: 0;
-        border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--ink);
-      }
-      .reader-bookmark-trigger:hover { border-color: #c9c9cb; background: var(--warm); }
-      .reader-bookmark-trigger:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
       .reader-bookmark-trigger::before {
         content: ""; inline-size: 14px; block-size: 17px; background: currentColor;
         clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%, 0 0,
           12% 10%, 12% 83%, 50% 63%, 88% 83%, 88% 10%, 12% 10%);
-      }
-      @media (pointer: coarse) {
-        .reader-bookmark-trigger { inline-size: 2.5rem; block-size: 2.5rem; }
       }
       .reader-bookmark-dialog {
         box-sizing: border-box; width: min(28rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem);
@@ -50,14 +29,6 @@
     </style>
   </head>
   <body class="reader-page">
-    <header class="site-header reader-header">
-      <div class="topbar">
-        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span>Digital Library</span></a>
-        <nav class="site-navigation" aria-label="Главная навигация">{{navigation}}</nav>
-        <div id="reader-bookmark-actions" class="reader-bookmark-slot"></div>
-        {{account}}
-      </div>
-    </header>
     <div id="reader" data-book-id="{{bookId}}" data-book-title="{{bookTitle}}"></div>
     <noscript>Для чтения книги включите JavaScript.</noscript>
     <script type="module" src="./main.tsx"></script>

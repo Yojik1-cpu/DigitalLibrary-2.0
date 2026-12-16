@@ -49,6 +49,7 @@ export function bookmarkPosition(content: HTMLElement, plainText: string, fallba
     }
   }
 
+  if (content.parentElement?.hasAttribute("data-columns")) return { offset: fallback };
   const top = readingTop();
   const range = document.createRange();
   for (const part of parts) {

@@ -1,7 +1,8 @@
+import type { Passage } from "../contracts/search.js";
 import type { Queryable } from "../auth.js";
-import { splitCatalogQuery, type CatalogVocabulary } from "./split-query.js";
+import { catalogTokens, oneEdit, splitCatalogQuery } from "./split-query.js";
 
-export type CatalogSort = "alphabetical" | "popularity";
+export type CatalogSort = "alphabetical" | "relevance";
 
 export type CatalogBook = {
   id: string;
@@ -9,21 +10,144 @@ export type CatalogBook = {
   author: string | null;
   year: number | null;
   matchReason?: string;
+  passage?: Passage;
 };
 
-const orderBy: Record<CatalogSort, string> = {
-  alphabetical: "title ASC, id ASC",
-  popularity: "open_count DESC, title ASC, id ASC",
+type Candidate = {
+  word: string;
+  token: string;
+  field: "title" | "author" | "tag";
 };
 
-export async function listCatalog(
-  database: Queryable,
-  sort: CatalogSort,
-): Promise<CatalogBook[]> {
-  const books = await database.query<CatalogBook>(
-    `SELECT id, title, author, year FROM books ORDER BY ${orderBy[sort]}`,
+export async function lexicalSet(database: Queryable, query: string) {
+  const tokens = catalogTokens(query);
+  const words = [...new Set(tokens)];
+  const { rows } = await database.query<Candidate>(
+    `WITH fuzzy AS (
+       SELECT DISTINCT q.word, t.token, t.field, similarity(t.token, q.word) AS score
+       FROM unnest($1::text[]) q(word)
+       JOIN catalog_terms t ON t.token % q.word AND t.token <> q.word
+       WHERE t.field IN ('title','author') AND q.word ~ '^[[:alpha:]]{5,}$'
+         AND abs(length(t.token) - length(q.word)) <= 1
+       ORDER BY score DESC, q.word, t.token, t.field LIMIT 128
+     )
+     SELECT word, token, field FROM fuzzy
+     UNION ALL
+     SELECT DISTINCT token, token, field FROM catalog_terms
+     WHERE token = ANY($1) AND field IN ('title','author','tag')`,
+    [words],
   );
-  return books.rows;
+  const exact = rows.filter(r => r.word === r.token);
+  const edits = rows.filter(r => oneEdit(r.word, r.token));
+  const known = (field: Candidate["field"]) => exact.filter(r => r.field === field).map(r => r.word);
+  const authors = known("author");
+  const { filters } = splitCatalogQuery(query, {
+    title: known("title"), author: authors, tag: known("tag"),
+  });
+  // An author alone remains searchable. In a mixed query the other words must match.
+  const other = tokens.filter(word => !authors.includes(word));
+  const soft = filters.author && other.length ? authors : [];
+  const subject = soft.length ? other : tokens;
+  return {
+    values: [words, soft, edits.map(e => e.word), edits.map(e => e.token),
+      subject.join(" "), tokens.join(" ")],
+    sql: `WITH input AS MATERIALIZED (
+            SELECT word, catalog_stem(word) AS stem, word = ANY($2::text[]) AS optional
+            FROM unnest($1::text[]) q(word)
+          ), matches AS (
+            SELECT t.book_id, q.word, t.field,
+                   CASE WHEN t.token = q.word THEN 0
+                        WHEN t.stem = q.stem THEN 1 ELSE 2 END AS cost
+            FROM input q JOIN catalog_terms t ON
+              t.token = q.word OR
+              (q.word !~ '^[0-9]+$' AND (t.stem = q.stem OR (length(q.word) >= 2 AND t.token LIKE '%' || q.word || '%')))
+            UNION ALL
+            SELECT t.book_id, e.word, t.field, 3
+            FROM unnest($3::text[], $4::text[]) e(word, token)
+            JOIN catalog_terms t ON t.token = e.token AND t.field IN ('title','author')
+          ), per_word AS (
+            SELECT book_id, word, min(cost) AS cost,
+                   bool_or(field = 'author') AS author_hit, bool_or(field = 'tag') AS tag_hit
+            FROM matches GROUP BY book_id, word
+          ), hits AS (
+            SELECT book_id, count(*) FILTER (WHERE NOT optional) AS matched,
+                   count(*) FILTER (WHERE cost = 3) AS edits, max(cost) AS cost,
+                   bool_or(author_hit) AS author_hit, bool_or(tag_hit) AS tag_hit
+            FROM per_word JOIN input USING(word) GROUP BY book_id
+          )
+          SELECT b.id, h.author_hit, h.tag_hit,
+            CASE WHEN catalog_normalize(b.title) = $5 AND h.author_hit THEN 600
+                 WHEN catalog_normalize(b.title) = $5 THEN 500
+                 WHEN strpos(' ' || $6 || ' ', ' ' || catalog_normalize(b.title) || ' ') > 0 THEN 450
+                 WHEN strpos(catalog_normalize(b.title), $5) > 0 THEN 400
+                 ELSE 300 - 40 * h.cost END + CASE WHEN h.author_hit THEN 10 ELSE 0 END AS rank
+          FROM hits h JOIN books b ON b.id = h.book_id
+          WHERE (h.matched = (SELECT count(*) FROM input WHERE NOT optional) AND h.edits <= 2)
+             OR strpos(' ' || $6 || ' ', ' ' || catalog_normalize(b.title) || ' ') > 0`,
+  };
+}
+
+export type CatalogPage = { items: CatalogBook[]; total: number; page: number; size: number };
+type PageRow = Omit<CatalogBook, "id"> & {
+  id: string | null;
+  total: number;
+  author_hit: boolean;
+  tag_hit: boolean;
+};
+
+async function readPage(
+  database: Queryable,
+  set: { sql: string; values: readonly unknown[] },
+  sort: CatalogSort,
+  page: number,
+  size: number | null,
+  searching: boolean,
+): Promise<CatalogPage> {
+  const offset = (page - 1) * (size ?? 0);
+  const limitParam = set.values.length + 1;
+  const order = sort === "relevance" ? "rank DESC, title, id" : "title, id";
+  // Keep the count even for a page past the end, in the same PostgreSQL snapshot.
+  const { rows } = await database.query<PageRow>(
+    `WITH found AS MATERIALIZED (${set.sql}), slice AS (
+       SELECT b.id, b.title, b.author, b.year, s.rank, s.author_hit, s.tag_hit
+       FROM found s JOIN books b ON b.id = s.id
+       ORDER BY ${sort === "relevance" ? "s.rank DESC," : ""} b.title, b.id
+       LIMIT $${limitParam} OFFSET $${limitParam + 1}
+     )
+     SELECT slice.*, counts.total FROM (SELECT count(*)::int AS total FROM found) counts
+     LEFT JOIN slice ON true ORDER BY ${order}`,
+    [...set.values, size, offset],
+  );
+  const items: CatalogBook[] = [];
+  for (const row of rows) {
+    if (row.id === null) continue;
+    const { id, title, author, year } = row;
+    const book: CatalogBook = { id, title, author, year };
+    if (searching) {
+      book.matchReason = row.author_hit && author ? `Автор: ${author}`
+        : row.tag_hit ? "Совпадение по теме" : "Совпадение в сведениях о книге";
+    }
+    items.push(book);
+  }
+  return { items, total: rows[0]?.total ?? 0, page, size: size ?? items.length };
+}
+
+export function listCatalog(database: Queryable, page: number, size: number) {
+  return readPage(database, {
+    sql: "SELECT id, 0 AS rank, false AS author_hit, false AS tag_hit FROM books",
+    values: [],
+  }, "alphabetical", page, size, false);
+}
+
+export async function catalogPage(
+  database: Queryable,
+  query: string,
+  sort: CatalogSort,
+  page: number,
+  size: number | null,
+): Promise<CatalogPage> {
+  if (!catalogTokens(query).length) return { items: [], total: 0, page, size: size ?? 0 };
+  return readPage(database, await lexicalSet(database, query), sort, page, size, true);
 }
 
 export async function searchCatalog(
@@ -31,43 +155,5 @@ export async function searchCatalog(
   query: string,
   sort: CatalogSort,
 ): Promise<CatalogBook[]> {
-  if (!query.trim()) {
-    return [];
-  }
-
-  const { rows: [vocabulary] } = await database.query<CatalogVocabulary>(
-    `SELECT
-       ARRAY(SELECT DISTINCT title FROM books) AS title,
-       ARRAY(SELECT DISTINCT author FROM books WHERE author IS NOT NULL) AS author,
-       ARRAY(SELECT DISTINCT tag FROM books CROSS JOIN LATERAL unnest(tags) AS known(tag)) AS tag`,
-  );
-  const { filters, meaning } = splitCatalogQuery(query, vocabulary);
-  if (!meaning && Object.keys(filters).length === 0) {
-    return [];
-  }
-
-  const { rows: books } = await database.query<CatalogBook & { tags: string[] }>(
-    `SELECT id, title, author, year, tags FROM books
-     WHERE ($1::text[] IS NULL OR title = ANY($1))
-       AND ($2::text[] IS NULL OR author = ANY($2))
-       AND ($3::text[] IS NULL OR tags && $3)
-       AND ($4::text = '' OR
-         to_tsvector('simple', concat_ws(' ', title, author, year::text, description,
-                                        array_to_string(tags, ' ')))
-         @@ plainto_tsquery('simple', $4))
-     ORDER BY ${orderBy[sort]}`,
-    [filters.title ?? null, filters.author ?? null, filters.tag ?? null, meaning],
-  );
-
-  return books.map(({ tags, ...book }) => {
-    const reasons: string[] = [];
-    if (filters.title) reasons.push(`Название: ${book.title}`);
-    if (filters.author) reasons.push(`Автор: ${book.author}`);
-    if (filters.tag) {
-      const matchingTags = tags.filter((tag) => filters.tag?.includes(tag));
-      reasons.push(`Тема: ${matchingTags.join(", ")}`);
-    }
-    if (meaning) reasons.push("Совпадение в сведениях о книге");
-    return { ...book, matchReason: reasons.join(" · ") };
-  });
+  return (await catalogPage(database, query, sort, 1, null)).items;
 }
