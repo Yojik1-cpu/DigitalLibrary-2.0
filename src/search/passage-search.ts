@@ -52,8 +52,12 @@ export async function verifyPassages({ database }: SearchDependencies, bookId: s
     if (!section || section.version !== version || !Number.isInteger(start) || !Number.isInteger(endOffset) ||
         start < 0 || start >= endOffset || endOffset > section.text.length ||
         [start, endOffset].some(i => /[\uDC00-\uDFFF]/.test(section.text.charAt(i)))) return null;
-    hits.push({ bookId, position, endOffset, version, chapter: section.chapter, match: "semantic",
-      snippet: Array.from(section.text.slice(start, endOffset)).slice(0, 210).join("") });
+    // Overlapping chunks can start on whitespace, which has no glyph in the reader.
+    const excerpt = section.text.slice(start, endOffset).trimStart();
+    if (!excerpt) return null;
+    hits.push({ bookId, position: { ...position, offset: endOffset - excerpt.length },
+      endOffset, version, chapter: section.chapter, match: "semantic",
+      snippet: Array.from(excerpt).slice(0, 210).join("") });
   }
   return hits;
 }

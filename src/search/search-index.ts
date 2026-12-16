@@ -144,27 +144,36 @@ export async function getBookIndexState(pool: Queryable, bookId: string) {
 type FastSet = Awaited<ReturnType<typeof lexicalSet>>;
 export type RankedBook = CatalogBook & { distance: number };
 
-// Materialize compatible rows first. PostgreSQL may otherwise evaluate <=> before the dimension filter.
-const eligibleText = `SELECT f.book_id,f.section_id,f.start_offset,f.end_offset,f.embedding
+// Migration 011 checks dimensions on write. Guard <=> with the stored size
+// so the catalog doesn't have to load each out-of-line vector twice.
+const eligibleText = `SELECT f.book_id,f.section_id,f.start_offset,f.end_offset,f.embedding,f.dimensions
   FROM search_fragments f JOIN book_search_index j ON j.book_id=f.book_id AND j.kind='text'
   WHERE j.status='ready' AND j.profile=$4 AND j.dimensions=$5 AND f.profile=$4 AND f.dimensions=$5
-    AND f.embedding IS NOT NULL AND vector_dims(f.embedding)=$5`;
+    AND f.embedding IS NOT NULL`;
 
 export async function selectNearestBooks(
   database: Queryable, vector: readonly number[], profile: SearchProfile, limit: number, query: string, fast?: FastSet,
 ) {
-  const exclude = fast ? fast.sql.replace(/\$(\d+)/g, (_, n) => "$" + (Number(n) + 6)) : "SELECT NULL::bigint AS id WHERE false";
+  const exclude = fast ? fast.sql.replace(/\$(\d+)/g, (_, n) => "$" + (Number(n) + 8)) : "SELECT NULL::bigint AS id WHERE false";
+  const { maxDistance, singleDistance, minChars } = profile.catalog ??
+    { maxDistance:profile.maxDistance, singleDistance:profile.maxDistance, minChars:0 };
   const { rows } = await database.query<RankedBook>(
-    `WITH fast AS MATERIALIZED (${exclude}), eligible AS MATERIALIZED (
-       ${eligibleText}
-       UNION ALL SELECT book_id,NULL,NULL,NULL,embedding FROM book_search_index
+    `WITH fast AS MATERIALIZED (${exclude}), eligible AS (
+       ${eligibleText} AND f.end_offset - f.start_offset >= $7
+       UNION ALL SELECT book_id,NULL,NULL,NULL,embedding,dimensions FROM book_search_index
        WHERE kind='metadata' AND status='ready' AND profile=$4 AND dimensions=$5
-         AND embedding IS NOT NULL AND vector_dims(embedding)=$5
-     ), scored AS MATERIALIZED (
-       SELECT e.*, e.embedding <=> $1::vector AS d FROM eligible e
+         AND embedding IS NOT NULL
+     ), distances AS MATERIALIZED (
+       SELECT e.book_id,e.section_id,e.start_offset,e.end_offset,
+         CASE WHEN e.dimensions=$5 THEN e.embedding <=> $1::vector END AS d FROM eligible e
        WHERE NOT EXISTS (SELECT 1 FROM fast WHERE fast.id=e.book_id)
+     ), scored AS MATERIALIZED (
+       SELECT * FROM distances WHERE d<=$2
      ), best AS (
-       SELECT book_id,min(d) AS distance FROM scored WHERE d<=$2 GROUP BY book_id
+       SELECT book_id,min(d) AS distance FROM scored GROUP BY book_id
+       -- A short name needs a strong match before weaker translations can join it.
+       HAVING min(d)<=$8 OR (count(section_id)>=3 AND
+         (cardinality($6::text[])>3 OR EXISTS (SELECT 1 FROM scored WHERE d<=$8)))
        ORDER BY distance,book_id LIMIT $3
      )
      SELECT b.id,b.title,b.author,b.year,best.distance,
@@ -174,14 +183,14 @@ export async function selectNearestBooks(
      FROM best JOIN books b ON b.id=best.book_id
      LEFT JOIN LATERAL (
        SELECT section_id,start_offset,end_offset FROM scored
-       WHERE book_id=b.id AND section_id IS NOT NULL AND d<=$2
+       WHERE book_id=b.id AND section_id IS NOT NULL
        ORDER BY d,section_id,start_offset LIMIT 1
      ) p ON true LEFT JOIN sections s ON s.id=p.section_id AND s.book_id=b.id
      ORDER BY best.distance - CASE WHEN EXISTS (
        SELECT 1 FROM catalog_terms WHERE book_id=b.id AND field='author' AND token=ANY($6::text[])
      ) THEN 0.015 ELSE 0 END,b.id`,
-    [JSON.stringify(vector), profile.maxDistance, Math.min(limit, profile.candidates), profile.id, profile.dimensions,
-      catalogTokens(query), ...fast?.values ?? []],
+    [JSON.stringify(vector), maxDistance, Math.min(limit, profile.candidates), profile.id, profile.dimensions,
+      catalogTokens(query), minChars, singleDistance, ...fast?.values ?? []],
   );
   return rows.map(({ passage, ...book }) => passage ? { ...book, passage } : book) as RankedBook[];
 }
@@ -190,7 +199,7 @@ export async function selectNearest(
   database: Queryable, bookId: string, vector: readonly number[], profile: SearchProfile, limit: number,
 ) {
   const { rows } = await database.query<PassageHit>(
-    `WITH eligible AS MATERIALIZED (${eligibleText} AND f.book_id=$6),
+    `WITH eligible AS MATERIALIZED (${eligibleText} AND f.book_id=$6 AND vector_dims(f.embedding)=$5),
      best AS (
        SELECT e.*, e.embedding <=> $1::vector AS distance FROM eligible e
      )

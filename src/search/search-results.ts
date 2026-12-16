@@ -42,12 +42,13 @@ export function scopeFor(access: AccessContext, service: SearchService, query: s
     profile: service.profile?.id ?? "" };
 }
 
-// Exclude counters and leases. They change while somebody reads or a worker renews its claim.
+// Invalidate on content changes, not when another embedding finishes. A result
+// already pins its model via scopeFor and its ranked items via SearchResults.
 export async function revisionOf({ database }: SearchDependencies, bookId?: string) {
   const { rows } = await database.query<{ revision: string }>(
     `SELECT encode(sha256(convert_to(coalesce(string_agg(
        json_build_array(b.id,b.title,b.author,b.description,b.year,b.tags,
-         i.kind,i.status,i.profile,i.dimensions,i.revision)::text, E'\\n' ORDER BY b.id,i.kind),''),'UTF8')),'hex') AS revision
+         i.kind,i.revision)::text, E'\\n' ORDER BY b.id,i.kind),''),'UTF8')),'hex') AS revision
      FROM books b LEFT JOIN book_search_index i ON i.book_id=b.id
      WHERE $1::bigint IS NULL OR b.id=$1`, [bookId ?? null],
   );

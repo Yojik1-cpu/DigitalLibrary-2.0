@@ -33,6 +33,13 @@ export function scoreCase(expected: string[], actual: string[]) {
   return { hit1: hit(1), hit5: hit(5), falsePositive: Number(!expected.length && ids.length > 0) };
 }
 
+export function recallAt(expected: string[], actual: string[], k: number) {
+  const relevant = new Set(expected);
+  if (!relevant.size) return null;
+  const found = new Set(actual.slice(0,k).filter(id => relevant.has(id)));
+  return found.size / relevant.size;
+}
+
 function validate(data: Corpus) {
   const unique = (rows: {id: string}[]) => rows.length && rows.every(row => row.id) &&
     new Set(rows.map(row => row.id)).size === rows.length;
@@ -218,6 +225,7 @@ export async function evaluate(options: Options) {
     }
     const cases: Array<ReturnType<typeof scoreCase> & {
       id: string; run: number; expected: string[]; actual: string[]; fastIds: string[]; overlap: string[];
+      recall3: number | null; recall5: number | null;
       place?: Place & {offset:number}; placeHit?: boolean; calls: number; fastMs: number; semanticMs: number;
       positions: { book: string; section: string; offset: number; endOffset: number }[];
     }> = [];
@@ -238,6 +246,7 @@ export async function evaluate(options: Options) {
           const placeHit = place && positions.some(p => p.book === place.book && p.section === place.section &&
             p.offset <= place.offset && place.offset < p.endOffset);
           cases.push({ id,run,expected,actual,place,positions,placeHit,overlap,fastIds,calls:stats.calls-calls,
+            recall3:recallAt(expected,actual,3), recall5:recallAt(expected,actual,5),
             ...scoreCase(expected,actual), fastMs:fast.ms, semanticMs:slow.ms });
         }
       }
@@ -249,7 +258,7 @@ export async function evaluate(options: Options) {
     const { count, ...chunks } = profile.budget;
     return {
       mode:options.mode, profile:{ model:profile.ollama.model, revision:profile.revision, dimensions:profile.dimensions,
-        chunks, maxDistance:profile.maxDistance, candidates:profile.candidates, batchSize:profile.batchSize,
+        chunks, maxDistance:profile.maxDistance, catalog:profile.catalog, candidates:profile.candidates, batchSize:profile.batchSize,
         maxInteractive:profile.maxInteractive }, corpusSha256, tokenBudgetVerified:profile.counterMode === "module",
       runs:options.load || options.serve ? 0 : options.runs, load:options.load, cases,
       timings:{ first:summary(true), warm:summary(false) }, index:{...index,elapsedMs}, queue:stats,

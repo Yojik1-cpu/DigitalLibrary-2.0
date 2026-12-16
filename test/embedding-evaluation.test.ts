@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { evaluate, scoreCase, percentile } from "../scripts/evaluate-embedder.js";
+import { evaluate, scoreCase, percentile, recallAt } from "../scripts/evaluate-embedder.js";
+
+test("recall distinguishes one edition from the complete top three", () => {
+  const expected = ["ru", "en1", "en2"];
+  assert.equal(recallAt(expected, ["en2", "ru", "en1"], 3), 1);
+  assert.equal(recallAt(expected, ["en1", "en1", "other", "ru"], 3), 1/3);
+  assert.equal(recallAt(expected, [], 5), 0);
+  assert.equal(recallAt([], [], 3), null);
+});
 
 test("evaluation scores unique IDs and uses nearest-rank percentiles", () => {
   assert.deepEqual(scoreCase(["b"],["a","b","b"]),{hit1:0,hit5:1,falsePositive:0});

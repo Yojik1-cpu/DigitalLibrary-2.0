@@ -8,6 +8,7 @@ export type SearchProfile = {
   dimensions: number;
   maxDistance: number;
   candidates: number;
+  catalog?: { instruction: string; maxDistance: number; singleDistance: number; minChars: number };
 };
 
 export type EmbeddingProfile = SearchProfile & {
@@ -61,6 +62,11 @@ export async function readProfile(env: NodeJS.ProcessEnv = process.env): Promise
   return {
     id: JSON.stringify(["input-v1", model, revision, dimensions, counterMode, target, max, overlap]),
     revision, dimensions, maxDistance, candidates,
+    // Query-side calibration only. Document vectors and in-book search keep their original profile.
+    catalog: model === "qwen3-embedding:0.6b" && dimensions === 1024 ? {
+      instruction: "Given a book search query, retrieve passages from literary works featuring the named character, scene or plot, including translations.",
+      maxDistance: 0.505, singleDistance: 0.45, minChars: 60,
+    } : undefined,
     ollama: { url: url.href, model, dimensions, timeoutMs: 30_000 },
     budget: { count, target, max, overlap },
     batchSize: integer("EMBED_BATCH_SIZE", 4),

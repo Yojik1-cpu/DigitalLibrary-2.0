@@ -178,6 +178,22 @@ test("a hung or crashed worker does not block section reads or move the reader",
   assert.deepEqual(await state(),before);
 });
 
+test("background indexing preserves catalog revisions and already ranked pages", options, async t => {
+  const { get, pool, calls } = await setup(t);
+  await pool.query("INSERT INTO book_search_index(book_id,kind) VALUES (1,'metadata')");
+  const revision = (await get(base)).json().revision;
+  await pool.query("UPDATE book_search_index SET profile='test-worker',dimensions=2 WHERE book_id=1");
+  const first = (await get(base + "&branch=semantic&revision=" + revision)).json();
+  assert.ok(first.resultId);
+  assert.equal(first.partial, true);
+  await pool.query("UPDATE book_search_index SET status='ready',fingerprint='x',embedding='[1,3]' WHERE book_id=1");
+  assert.equal((await get(base)).json().revision, revision);
+  const cached = await get(base + "&branch=semantic&page=2&resultId=" + first.resultId);
+  assert.equal(cached.statusCode, 200);
+  assert.equal(cached.json().items[0].id, "102");
+  assert.equal(calls.length, 1);
+});
+
 test("a change while embedding invalidates the response before a key is published", options, async t => {
   const { get, pool, queue } = await setup(t);
   const revision = (await get(base)).json().revision;

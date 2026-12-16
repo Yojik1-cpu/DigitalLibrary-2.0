@@ -54,7 +54,8 @@ async function search<T>(
       return { ...empty, partial, status: partial ? "indexing" : "not_found" };
     }
   }
-  const answer = await queue.embed(query);
+  const instruction = !bookId && profile.catalog?.instruction;
+  const answer = await queue.embed(instruction ? catalogInput(query, instruction) : query);
   if (answer.status !== "ready" || !isValidEmbedding(answer.vector, profile.dimensions)) {
     const reason = answer.status === "timeout" || answer.status === "overloaded" ? answer.status
       : answer.status === "unavailable" ? "offline" : "failed";
@@ -62,6 +63,13 @@ async function search<T>(
   }
   const items = await select(answer.vector, profile);
   return { items, partial, status: items.length ? "found" : "not_found" };
+}
+
+function catalogInput(query: string, instruction: string) {
+  const text = query.trim();
+  // A standalone name typed in lowercase can otherwise lose its translations.
+  const normalized = /^\p{Ll}+$/u.test(text) ? text.replace(/^\p{Ll}/u, c => c.toUpperCase()) : text;
+  return `Instruct: ${instruction}\nQuery:${normalized}`;
 }
 
 export function findBooks(deps: SearchDependencies, query: string, limit: number, fast: Awaited<ReturnType<typeof lexicalSet>>) {
