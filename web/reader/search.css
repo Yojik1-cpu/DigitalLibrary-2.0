@@ -21,7 +21,7 @@
   box-sizing: border-box; container-type: inline-size;
 }
 .reader-main > :not(style) { width: min(100%, 44rem); flex: none; }
-.reader-main:has(.reader-window[data-columns]) { height: 100dvh; }
+.reader-main:has(.reader-window[data-columns]) { height: calc(100dvh - var(--reader-site-header-height, 0px)); }
 .reader-main .reader-sheet:has([data-columns]) { flex: 1; min-height: 7rem; container-type: size; }
 .reader-main .reader-window { --page-height: 100cqh; }
 .reader-main[data-quiet] { padding-block-start: max(1rem, env(safe-area-inset-top)); }
@@ -30,7 +30,7 @@
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
 .reader-header {
-  display: grid; grid-template-columns: 1fr minmax(0, 52%) 1fr; align-items: center;
+  display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, 2fr) minmax(max-content, 1fr); align-items: center;
   min-height: 3.5rem; margin-bottom: 1rem; border-bottom: 1px solid var(--line);
 }
 .reader-header a, .reader-tools, .reader-turns, [data-preview] {
@@ -133,7 +133,8 @@
 .fragment-panel form:focus-within { outline: 2px solid var(--sea); outline-offset: 1px; }
 .fragment-tools button, .fragment-heading button { padding: .2rem; }
 .fragment-panel {
-  box-sizing: border-box; background: white; position: sticky; top: 0; height: 100dvh;
+  box-sizing: border-box; background: white; position: sticky; top: var(--reader-site-header-height, 0px);
+  height: calc(100dvh - var(--reader-site-header-height, 0px));
   width: clamp(21rem, 27vw, 26rem); padding: 1.45rem 1.25rem 1rem; border-left: 1px solid var(--line);
   display: flex; flex-direction: column; min-height: 0; overflow-y: auto;
 }
@@ -161,7 +162,7 @@
   .reader-layout:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
   .reader-main { width: 100%; }
   .fragment-panel { order: -1; position: static; width: 100%; height: auto; max-height: 45dvh; padding: .75rem 1rem; border-bottom: 1px solid var(--line); }
-  .reader-layout:has(.fragment-panel) .reader-main:has([data-columns]) { height: 55dvh; }
+  .reader-layout:has(.fragment-panel) .reader-main:has([data-columns]) { height: calc(55dvh - var(--reader-site-header-height, 0px)); }
 }
 
 .ai-control { position: relative; margin-top: .65rem; }
