@@ -13,6 +13,7 @@ import { runNext } from "../src/embedding/index-jobs.js";
 import { claimNextJob, finishJob, getBookIndexState, resumeIncomplete, saveBatch } from "../src/search/search-index.js";
 import { indexBook } from "../src/search/index-book.js";
 import { buildApp } from "../src/app.js";
+import { createSessionToken } from "../src/auth.js";
 
 const options = { skip: !process.env.TEST_DATABASE_URL && "TEST_DATABASE_URL is not set" };
 
@@ -85,6 +86,42 @@ test("concurrent claims, expired ownership and deletion reject stale writes even
   assert.equal(await finishJob(pool, b, "ready"), false);
   await pool.query("DELETE FROM books WHERE id=$1", [book.id]);
   assert.equal(await finishJob(pool, b, "failed"), false);
+});
+
+test("readers can still search by words and read both sections after background indexing fails", options, async t => {
+  const { pool, close } = await createTestDatabase();
+  const sessionSecret = "reader-index-failure-test";
+  const profile = (await readProfile(config))!;
+  const app = buildApp({ database: pool, sessionSecret, searchProfile: profile });
+  t.after(async () => { await app.close(); await close(); });
+  await migrate(pool);
+  const { rows: [reader] } = await pool.query<{ id: string }>(
+    "INSERT INTO users(login,password_hash,role) VALUES ('reader','unused','reader') RETURNING id",
+  );
+  const book = await insertBook(pool, twoSectionBook);
+  const adapter = { async embedBatch() { return { status: "timeout" as const }; } };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await pool.query("UPDATE book_search_index SET next_attempt_at=now() WHERE kind='text' AND book_id=$1", [book.id]);
+    await runNext(pool, adapter, profile, "text");
+  }
+  assert.equal((await getBookIndexState(pool, book.id)).text?.status, "failed");
+
+  const headers = { cookie: "dl_session=" + createSessionToken(reader.id, sessionSecret) };
+  const get = async (url: string) => {
+    const response = await app.inject({ url, headers });
+    assert.equal(response.statusCode, 200, response.body);
+    return response.json();
+  };
+  const matches = await get("/api/search/catalog?content=bun&branch=lexical&size=1");
+  assert.equal(matches.items[0].id, book.id);
+  const base = `/api/books/${book.id}`;
+  const content = await get(base + "/content");
+  assert.equal(content.searchAvailability, "unavailable");
+  assert.equal(content.firstSectionId, book.sections[0].id);
+  for (const [index, section] of book.sections.entries()) {
+    const result = await get(`${base}/sections/${section.id}`);
+    assert.equal(result.plainText, twoSectionBook.sections[index].plainText);
+  }
 });
 
 test("one DB connection, two restarts, partial batches, retries, changed profiles and recovery", options, async t => {
