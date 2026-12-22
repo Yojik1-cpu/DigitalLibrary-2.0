@@ -46,11 +46,13 @@ async function search<T>(
     const scoped = scope?.sql.replace(/\$(\d+)/g, (_, n) => "$" + (Number(n) + 2));
     const { rows: [state] } = await database.query<{ ready: boolean; pending: boolean; failed: boolean }>(
       `SELECT bool_or(status='ready' AND profile=$1 AND dimensions=$2) AS ready,
-        bool_or(status='pending') AS pending, bool_or(status IN ('failed','unavailable')) AS failed
+        bool_or(status='pending') AS pending,
+        bool_or(status IN ('failed','unavailable') OR
+          (status='ready' AND (profile IS DISTINCT FROM $1 OR dimensions IS DISTINCT FROM $2))) AS failed
        FROM book_search_index j
        ${scoped ? `WHERE kind='text' AND j.book_id IN (SELECT id FROM (${scoped}) AS scope)` : ""}`, [profile.id, profile.dimensions, ...(scope?.values ?? [])],
     );
-    partial = !!state.pending;
+    partial = !!state.pending || !!(state.ready && state.failed);
     if (!state.ready) {
       if (state.failed) return { ...empty, partial, status: "unavailable", reason: "failed" };
       return { ...empty, partial, status: partial ? "indexing" : "not_found" };
