@@ -15,8 +15,13 @@ type Displayed = { section: ReaderSection; offset: number; target: Destination; 
 type Destination = { sectionId: string; offset: number | "end"; reason: Turn | "open" | "resume"; time: number; hit?: PassageHit; pageHint?: number };
 
 type Incoming = { query: string; hit: PassageHit; resultId: string };
+type CatalogOrigin = { token: string; url: string; readerId: string; bookId: string };
+type LinkClick = Pick<MouseEvent, "defaultPrevented" | "button" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey">;
 type Resume = {
   incoming?: Incoming;
+  catalogToken?: string;
+  title?: string;
+  offerReturn?: boolean;
   token: string; readerId: string; bookId: string; groupId: string | null;
   position: ContentPosition; panel: Panel; preview: boolean; font: number;
 };
@@ -24,6 +29,16 @@ type Resume = {
 function tabState<T>(key: string): T | undefined {
   try { return JSON.parse(sessionStorage.getItem(key) ?? "null") ?? undefined; }
   catch { return undefined; }
+}
+
+function dismissReturn(resume: Resume) {
+  if (!resume.offerReturn) return;
+  try {
+    const current = tabState<Resume>("dl.reader.resume");
+    if (current?.token === resume.token) {
+      sessionStorage.setItem("dl.reader.resume", JSON.stringify({ ...current, offerReturn: false }));
+    }
+  } catch { /* Reading can continue without tab storage. */ }
 }
 
 const emptyPanel: Panel = { open: false, value: "", start: 0 };
@@ -63,6 +78,7 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
   const query = groupId ? `?groupId=${encodeURIComponent(groupId)}` : "";
   const api = `/api/books/${encodeURIComponent(bookId)}`;
   const [incoming, setIncoming] = useState<Incoming>();
+  const [catalogOrigin, setCatalogOrigin] = useState<CatalogOrigin>();
   const [availability, setAvailability] = useState<Availability>("unavailable");
   const [verified, setVerified] = useState<PassageHit>();
   const [panel, setPanel] = useState<Panel>(emptyPanel);
@@ -106,6 +122,7 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
     setProgress(null);
     place.current = null;
     setIncoming(undefined);
+    setCatalogOrigin(undefined);
     setPanel(emptyPanel);
     setVerified(undefined);
     setQuiet(false);
@@ -139,6 +156,10 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
       if (!event.persisted || !visible.current) return;
       setChecking(true);
       void cache.check(controller.signal).then(book => {
+        const resume = tabState<Resume>("dl.reader.resume");
+        if (resume && history.state?.readerResume === resume.token && book.readerId === resume.readerId) {
+          dismissReturn(resume);
+        }
         setAvailability(book.searchAvailability);
         setChecking(false);
       }).catch(() => {
@@ -165,6 +186,16 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
     setError("");
     async function initialize() {
       const book = await cache.check(signal);
+      const resume = tabState<Resume>("dl.reader.resume");
+      const token = history.state?.readerResume ?? entry.get("resume");
+      const canResume = resume && token === resume.token && resume.readerId === book.readerId &&
+        resume.bookId === bookId && resume.groupId === groupId && validPosition(resume.position);
+      const catalog = tabState<CatalogOrigin>("dl.reader.catalog");
+      const catalogToken = canResume ? resume.catalogToken : entry.get("from");
+      if (catalog && catalog.token === catalogToken && catalog.readerId === book.readerId &&
+          catalog.bookId === bookId && /^\/\?[^#]*$/.test(catalog.url)) {
+        setCatalogOrigin(catalog);
+      }
       if (!book.firstSectionId) throw new Error("В этой книге пока нет текста.");
       let state: ReadingState | null = null;
       if (book.role === "reader") {
@@ -200,19 +231,21 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
         if (hit.bookId !== bookId) throw new Error("Фрагмент относится к другой книге.");
         return { hit, query, resultId };
       }
-      const resume = tabState<Resume>("dl.reader.resume");
-      const historyReturn = (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming)?.type === "back_forward";
-      const token = entry.get("resume") ?? (historyReturn && history.state?.readerResume);
-      if (resume && token === resume.token && resume.readerId === book.readerId && resume.bookId === bookId &&
-          resume.groupId === groupId && validPosition(resume.position)) {
+      if (canResume) {
         const { position, panel } = resume;
         let hit = selectedHit(panel);
         if (resume.incoming) {
-          const restored = await fromCatalog(resume.incoming.resultId);
-          if (signal.aborted) return;
-          setIncoming(restored);
-          hit ??= restored.hit;
+          try {
+            const restored = await fromCatalog(resume.incoming.resultId);
+            setIncoming(restored);
+            hit ??= restored.hit;
+          } catch {
+            if (signal.aborted) return;
+            setWarning("Не удалось восстановить выделение из поиска по каталогу.");
+          }
         }
+        if (signal.aborted) return;
+        dismissReturn(resume);
         setInitialSize(resume.font);
         session.current = { visible: position, confirmed: saved, recent: [], preview: resume.preview };
         setTarget({ ...position, reason: "resume", time: performance.now(),
@@ -378,22 +411,35 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
     return () => document.removeEventListener("keydown", restore);
   }, [quiet]);
 
-  function remember() {
+  const selected = selectedHit(panel);
+  const remember = useCallback((event: LinkClick, offerReturn: boolean) => {
+    if (event.defaultPrevented || event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const current = session.current;
     if (!current || !displayed) return;
     const token = crypto.randomUUID();
     const position = selected && displayed.target.hit === selected ? selected.position : current.visible;
     const snapshot: Resume = {
       token, readerId: readerId.current, bookId, groupId, position, panel, incoming,
-      preview: current.preview, font: initialSize,
+      preview: current.preview, font: initialSize, catalogToken: catalogOrigin?.token, title, offerReturn,
     };
     try {
       sessionStorage.setItem("dl.reader.resume", JSON.stringify(snapshot));
       history.replaceState({ ...history.state, readerResume: token }, "");
     } catch {
-      setWarning("Браузер не смог сохранить поиск в этой вкладке.");
+      setWarning("Браузер не смог сохранить место чтения в этой вкладке.");
     }
-  }
+  }, [bookId, catalogOrigin, displayed, groupId, incoming, initialSize, panel, selected, title]);
+
+  useEffect(() => {
+    const header = document.querySelector(".reader-site-header");
+    const leaveForCatalog = (event: Event) => {
+      if (event instanceof MouseEvent && event.target instanceof Element && event.target.closest('a[href="/"]')) {
+        remember(event, true);
+      }
+    };
+    header?.addEventListener("click", leaveForCatalog);
+    return () => header?.removeEventListener("click", leaveForCatalog);
+  }, [remember]);
 
   async function checkSearch(signal: AbortSignal) {
     try { setAvailability((await cache.check(signal)).searchAvailability); }
@@ -440,7 +486,8 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
     setTarget({ ...failed, time: performance.now() });
   }
 
-  const selected = selectedHit(panel);
+  const backLabel = catalogOrigin ? "Назад в каталог" : "К карточке книги";
+  const backHref = catalogOrigin ? catalogOrigin.url + "#return-" + catalogOrigin.token : "/books/" + bookId;
   const preview = progress?.preview && <div role="group" data-preview aria-label="Место чтения">
     {origin && <span className="place-return">
       <button type="button" aria-describedby="place-hint" aria-label="Вернуться к месту чтения" disabled={loading}
@@ -465,10 +512,10 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
         if (quiet || el === event.currentTarget || el.matches(".reader-sheet, .reader-window, article")) setQuiet(!quiet);
       }}>
         <header className="reader-header">
-          <a href={`/books/${bookId}`} onClick={remember} aria-label="К карточке книги" title="К карточке книги">
+          <a href={backHref} onClick={event => remember(event, !!catalogOrigin)} aria-label={backLabel} title={backLabel}>
             <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor"
               strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
-            <span>К карточке книги</span>
+            <span>{backLabel}</span>
           </a>
           <h1 className="reader-title" title={title}>{displayed?.section.title || title}</h1>
           <div className="reader-tools">

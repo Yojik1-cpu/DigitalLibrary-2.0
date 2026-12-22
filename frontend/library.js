@@ -560,28 +560,33 @@ if (catalog) {
     link.href = destination.href;
   });
 
+  const readingReturn = document.querySelector("[data-reading-return]");
+  let readingCheck;
   async function restoreReader() {
-    document.querySelector("[data-reading-link]")?.remove();
+    readingCheck?.abort();
+    readingReturn.replaceChildren();
+    const { signal } = readingCheck = new AbortController();
     try {
       const resume = JSON.parse(sessionStorage.getItem("dl.reader.resume") || "null");
-      if (!resume || !/^[1-9]\d*$/.test(resume.bookId)) return;
+      if (!resume?.offerReturn || resume.readerId !== readerId || !/^[1-9]\d*$/.test(resume.bookId)) return;
       const params = new URLSearchParams();
       if (resume.groupId) params.set("groupId", resume.groupId);
-      const response = await fetch("/api/books/" + resume.bookId + "/content?" + params, { cache: "no-store" });
-      if (!response.ok || (await response.json()).readerId !== resume.readerId) return;
+      const response = await fetch("/api/books/" + resume.bookId + "/content?" + params, { cache: "no-store", signal });
+      if (!response.ok || (await response.json()).readerId !== readerId || signal.aborted) return;
       params.set("resume", resume.token);
       const link = document.createElement("a");
-      link.dataset.readingLink = "";
+      link.className = "reading-return-link";
       link.href = "/reader/" + resume.bookId + "?" + params;
-      link.textContent = "← К чтению";
-      document.querySelector(".page-heading").prepend(link);
+      link.textContent = "К чтению";
+      if (resume.title) link.title = resume.title;
+      readingReturn.append(link);
     } catch { /* No tab state or no access to the previous book. */ }
   }
   window.addEventListener("pageshow", event => {
-    if (event.persisted) { location.reload(); return; }
+    if (event.persisted && modal.open) modal.close();
     void restoreReader();
   });
-  window.addEventListener("pagehide", () => document.querySelector("[data-reading-link]")?.remove());
+  window.addEventListener("pagehide", () => readingCheck?.abort());
 
   let opener;
   let request;
