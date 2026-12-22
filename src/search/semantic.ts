@@ -3,7 +3,7 @@ import type { PassageHit } from "../contracts/search.js";
 import type { SearchProfile } from "../embedding/profile.js";
 import type { EmbeddingQueue } from "../embedding/queue.js";
 import { isValidEmbedding } from "../embedding/types.js";
-import type { lexicalSet } from "./catalog.js";
+import type { CatalogSet } from "./catalog.js";
 import { getBookIndexState, selectNearest, selectNearestBooks, type RankedBook } from "./search-index.js";
 
 export type SearchDependencies = {
@@ -30,7 +30,7 @@ export async function textAvailability({ database, profile }: SearchDependencies
 
 async function search<T>(
   deps: SearchDependencies, query: string, bookId: string | null,
-  select: (vector: readonly number[], profile: SearchProfile) => Promise<T[]>,
+  select: (vector: readonly number[], profile: SearchProfile) => Promise<T[]>, scope?: CatalogSet,
 ): Promise<Result<T>> {
   const { profile, database, queue } = deps;
   const empty = { items: [], partial: false };
@@ -43,10 +43,12 @@ async function search<T>(
     if (state === "no_text") return { ...empty, status: "not_found" };
     if (state !== "ready") return { ...empty, status: "unavailable", reason: "failed" };
   } else {
+    const scoped = scope?.sql.replace(/\$(\d+)/g, (_, n) => "$" + (Number(n) + 2));
     const { rows: [state] } = await database.query<{ ready: boolean; pending: boolean; failed: boolean }>(
       `SELECT bool_or(status='ready' AND profile=$1 AND dimensions=$2) AS ready,
         bool_or(status='pending') AS pending, bool_or(status IN ('failed','unavailable')) AS failed
-       FROM book_search_index`, [profile.id, profile.dimensions],
+       FROM book_search_index j
+       ${scoped ? `WHERE kind='text' AND j.book_id IN (SELECT id FROM (${scoped}) AS scope)` : ""}`, [profile.id, profile.dimensions, ...(scope?.values ?? [])],
     );
     partial = !!state.pending;
     if (!state.ready) {
@@ -72,9 +74,9 @@ function catalogInput(query: string, instruction: string) {
   return `Instruct: ${instruction}\nQuery:${normalized}`;
 }
 
-export function findBooks(deps: SearchDependencies, query: string, limit: number, fast: Awaited<ReturnType<typeof lexicalSet>>) {
+export function findBooks(deps: SearchDependencies, query: string, limit: number, fast: CatalogSet, scope?: CatalogSet) {
   return search<RankedBook>(deps, query, null, (vector, profile) =>
-    selectNearestBooks(deps.database, vector, profile, limit, query, fast));
+    selectNearestBooks(deps.database, vector, profile, limit, query, fast, scope), scope);
 }
 
 export function findSimilar(deps: SearchDependencies, bookId: string, query: string, limit: number) {
