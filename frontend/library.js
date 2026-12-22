@@ -331,16 +331,26 @@ const catalog = document.querySelector("[data-catalog-shelf]");
 if (catalog) {
   const form = document.querySelector(".catalog-advanced");
   const queryField = form.querySelector('[name="content"]');
+  const contentMode = form.querySelector('[name="contentMode"]');
   const meaning = form.querySelector('[name="semantic"]');
   function syncContentOptions() {
     const blank = !queryField.value.trim();
     meaning.disabled = blank;
-    form.querySelector('[name="contentMode"]').disabled = blank;
+    contentMode.disabled = blank;
     form.querySelector(".semantic-toggle small").textContent = blank
       ? "Введите запрос в поле «Содержимое книги»."
       : "Покажем похожие фрагменты отдельным списком.";
   }
   queryField.addEventListener("input", syncContentOptions);
+  form.addEventListener("reset", event => {
+    event.preventDefault();
+    for (const field of form.querySelectorAll('input[type="search"], input[type="number"]')) {
+      field.value = "";
+    }
+    contentMode.value = "words";
+    meaning.checked = false;
+    syncContentOptions();
+  });
   window.addEventListener("pageshow", syncContentOptions);
   syncContentOptions();
   const modal = document.querySelector("[data-book-modal]");

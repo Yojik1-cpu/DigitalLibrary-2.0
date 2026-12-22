@@ -231,6 +231,7 @@ test("advanced catalog uses AND between metadata and text, and never invokes the
   assert.equal((await get("/api/search/catalog?content=" + encodeURIComponent("канареек"))).json().total, 2);
   assert.equal((await get(query + "&branch=semantic&revision=x")).statusCode, 400);
   const html = await get("/?" + query.split("?")[1]);
+  assert.match(html.body, /<details class="catalog-filter-panel" open>/);
   assert.match(html.body, /name="author"[^>]*value="Раскольников"/);
   assert.match(html.body, /name="semantic" value="1"\s*>/);
   assert.deepEqual(calls, []);
