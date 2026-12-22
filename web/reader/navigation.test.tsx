@@ -115,7 +115,8 @@ async function checkNavigation() {
     history.replaceState(null, "", "/navigation?from=shelf");
     root.render(<Reader bookId="7" title="Проверка" />);
     await displayed("1");
-    assert(host.querySelector(".reader-header a")?.getAttribute("href") === "/books/7", "Exit must open the book card even from search");
+    assert(host.querySelector(".reader-header a")?.getAttribute("href") === "/?q=book#return-shelf",
+      "Exit from a search result must restore the catalog search");
     assert(!!host.querySelector("#reader-search-actions button") && !!host.querySelector("#reader-bookmark-actions button"),
       "Reader tools missing");
     const main = host.querySelector("main")!;

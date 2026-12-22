@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import type { Queryable } from "../auth.js";
 import type { PassageHit } from "../contracts/search.js";
-import type { CatalogBook, lexicalSet } from "./catalog.js";
+import type { CatalogBook, CatalogSet } from "./catalog.js";
 import { catalogTokens } from "./split-query.js";
 import type { EmbeddingProfile, SearchProfile } from "../embedding/profile.js";
 import { isValidBatch } from "../embedding/types.js";
@@ -141,7 +141,7 @@ export async function getBookIndexState(pool: Queryable, bookId: string) {
     hasText: rows[0]?.hasText ?? false };
 }
 
-type FastSet = Awaited<ReturnType<typeof lexicalSet>>;
+type FastSet = CatalogSet;
 export type RankedBook = CatalogBook & { distance: number };
 
 // Migration 011 checks dimensions on write. Guard <=> with the stored size
@@ -189,9 +189,16 @@ export function orderPlotFront<T extends { established: boolean; corroborated: n
 }
 
 export async function selectNearestBooks(
-  database: Queryable, vector: readonly number[], profile: SearchProfile, limit: number, query: string, fast?: FastSet,
+  database: Queryable, vector: readonly number[], profile: SearchProfile, limit: number, query: string, fast?: FastSet, scope?: FastSet,
 ) {
   const exclude = fast ? fast.sql.replace(/\$(\d+)/g, (_, n) => "$" + (Number(n) + 9)) : "SELECT NULL::bigint AS id WHERE false";
+  const offset = 9 + (fast?.values.length ?? 0);
+  const scopeSql = scope?.sql.replace(/\$(\d+)/g, (_, n) => "$" + (Number(n) + offset));
+  const scopeCte = scopeSql ? `, scope AS MATERIALIZED (${scopeSql})` : "";
+  const filter = scope ? " AND EXISTS (SELECT 1 FROM scope WHERE scope.id=f.book_id)" : "";
+  const metadata = scope ? "" : `UNION ALL SELECT book_id,NULL,NULL,NULL,embedding,dimensions FROM book_search_index
+       WHERE kind='metadata' AND status='ready' AND profile=$4 AND dimensions=$5
+         AND embedding IS NOT NULL`;
   const { maxDistance, singleDistance, minChars } = profile.catalog ??
     { maxDistance:profile.maxDistance, singleDistance:profile.maxDistance, minChars:0 };
   const maxBooks = Math.min(limit, profile.candidates);
@@ -233,10 +240,9 @@ export async function selectNearestBooks(
      )`;
   type Score = RankedBook & { established: boolean; corroborated: number };
   const { rows } = await database.query<Score>(
-    `WITH fast AS MATERIALIZED (${exclude}), eligible AS (
-       ${eligibleText} AND f.end_offset - f.start_offset >= $7
-       UNION ALL SELECT book_id,NULL,NULL,NULL,embedding,dimensions FROM book_search_index
-       WHERE kind='metadata' AND status='ready' AND profile=$4 AND dimensions=$5 AND embedding IS NOT NULL
+    `WITH fast AS MATERIALIZED (${exclude})${scopeCte}, eligible AS (
+       ${eligibleText} AND f.end_offset - f.start_offset >= $7${filter}
+       ${metadata}
      ), distances AS MATERIALIZED (
        SELECT e.book_id,e.section_id,e.start_offset,e.end_offset,
          CASE WHEN e.dimensions=$5 THEN e.embedding <=> $1::vector END AS d FROM eligible e
@@ -263,11 +269,11 @@ export async function selectNearestBooks(
          'endOffset',p.end_offset,'version',encode(sha256(convert_to(s.plain_text,'UTF8')),'hex')) END AS passage
      FROM best JOIN books b ON b.id=best.book_id
      LEFT JOIN passages p ON p.book_id=b.id LEFT JOIN sections s ON s.id=p.section_id AND s.book_id=b.id
-     ORDER BY best.established DESC,best.distance - CASE WHEN best.established AND EXISTS (
+     ORDER BY best.established DESC,${scope ? "best.distance" : `best.distance - CASE WHEN best.established AND EXISTS (
        SELECT 1 FROM catalog_terms WHERE book_id=b.id AND field='author' AND token=ANY($6::text[])
-     ) THEN 0.015 ELSE 0 END,b.id`,
+     ) THEN 0.015 ELSE 0 END`},b.id`,
     [JSON.stringify(vector), maxDistance, maxBooks, profile.id, profile.dimensions,
-      words, minChars, singleDistance, Math.max(10, fallback.minimum), ...fast?.values ?? []],
+      words, minChars, singleDistance, Math.max(10, fallback.minimum), ...(fast?.values ?? []), ...(scope?.values ?? [])],
   );
   const selected = adaptiveCatalog(rows, singleDistance, Math.max(singleDistance, fallback.floorDistance), fallback.step,
     fallback.minimum, maxBooks);

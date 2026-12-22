@@ -206,3 +206,57 @@ test("a change while embedding invalidates the response before a key is publishe
   assert.equal(changed.statusCode,409);
   assert.equal(changed.json().resultId,undefined);
 });
+
+test("advanced catalog uses AND between metadata and text, and never invokes the worker by default", options, async t => {
+  const { get, pool, calls } = await setup(t);
+  await pool.query(`
+    UPDATE books SET author='Раскольников' WHERE id IN (101,102);
+    UPDATE books SET author='Другой автор' WHERE id=100;
+    UPDATE sections SET plain_text='Жизнь канареек у берега' WHERE book_id IN (100,101);
+    UPDATE book_search_index SET status='ready' WHERE kind='text' AND book_id IN (100,101);
+    UPDATE books SET tags=ARRAY['Птицы'],description='Дневник орнитолога',year=1901 WHERE id=101;
+  `);
+  const query = "/api/search/catalog?" + new URLSearchParams({
+    author: "Раскольников", content: "жизнь канареек", tag:"птицы", description:"орнитолога", year:"1901",
+  });
+  const result = await get(query);
+  assert.equal(result.statusCode, 200);
+  assert.deepEqual(result.json().items.map((book: {id:string}) => book.id), ["101"]);
+  assert.equal((await get(query + "&title=несуществующая")).json().total, 0);
+  assert.equal((await get(query.replace("1901","1902"))).json().total, 0);
+  const words = "/api/search/catalog?author=Раскольников&content=" + encodeURIComponent("канареек жизнь");
+  assert.equal((await get(words)).json().total, 1);
+  assert.equal((await get(words + "&contentMode=phrase")).json().total, 0);
+  assert.equal((await get(query + "&contentMode=phrase")).json().total, 1);
+  assert.equal((await get("/api/search/catalog?content=" + encodeURIComponent("канареек"))).json().total, 2);
+  assert.equal((await get(query + "&branch=semantic&revision=x")).statusCode, 400);
+  const html = await get("/?" + query.split("?")[1]);
+  assert.match(html.body, /<details class="catalog-filter-panel" open>/);
+  assert.match(html.body, /name="author"[^>]*value="Раскольников"/);
+  assert.match(html.body, /name="semantic" value="1"\s*>/);
+  assert.deepEqual(calls, []);
+});
+
+test("opt-in semantic content remains restricted to metadata and caches the full structured query", options, async t => {
+  const { get, pool, calls } = await setup(t);
+  await pool.query("UPDATE books SET author='Раскольников' WHERE id IN (101,102)");
+  await pool.query("UPDATE books SET author='Другой автор' WHERE id=100");
+  // Include a metadata-only vector: it must never be treated as book content.
+  await pool.query("UPDATE book_search_index SET status='ready', embedding='[1,3]', fingerprint='x', profile='test-worker', dimensions=2 WHERE book_id=102 AND kind='metadata'");
+  const base = "/api/search/catalog?" + new URLSearchParams({ author:"Раскольников", content:"sea", semantic:"1" });
+  const fast = (await get(base)).json();
+  assert.equal(fast.total, 0);
+  assert.deepEqual(calls, []);
+  const semantic = (await get(base + "&branch=semantic&revision=" + fast.revision)).json();
+  assert.equal(semantic.total, 1);
+  assert.equal(semantic.items[0].id, "101");
+  assert.ok(semantic.items[0].passage);
+  assert.deepEqual(calls, ["sea"]);
+  const cached = base + "&branch=semantic&resultId=" + semantic.resultId;
+  assert.equal((await get(cached)).statusCode, 200);
+  assert.equal((await get(cached + "&title=Кит")).statusCode, 403);
+  const passage = await get("/api/books/101/search?branch=semantic&source=catalog&resultId=" + semantic.resultId);
+  assert.equal(passage.statusCode, 200);
+  assert.equal(passage.json().query, "sea");
+  assert.deepEqual(calls, ["sea"]);
+});

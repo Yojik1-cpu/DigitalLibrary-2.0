@@ -12,8 +12,8 @@
     <header class="site-header">
       <div class="topbar">
         <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span translate="no">Digital Library</span></a>
-        <div data-search-slot></div>
         <nav class="site-navigation" aria-label="Основное меню">{{navigation}}</nav>
+        <div data-reading-return></div>
         {{account}}
       </div>
     </header>
@@ -25,14 +25,48 @@
           <a data-order="alphabetical" aria-current="{{alphabeticalCurrent}}" href="{{alphabeticalHref}}">По названию</a>
         </nav>
       </div>
-      <form class="catalog-search" action="/" method="get" role="search" aria-label="Поиск книг">
-        <label for="catalog-query">Каталог</label>
-        <input id="catalog-query" name="q" type="search" value="{{searchQuery}}" autocomplete="off" placeholder="Название, автор или описание…">
-        <button type="submit" aria-label="Найти книги">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
-          <span>Найти</span>
-        </button>
-      </form>
+      <div class="catalog-search-area">
+        <form class="catalog-search catalog-quick" action="/" method="get" role="search" aria-label="Поиск книг">
+          <input name="q" type="search" value="{{legacyQuery}}" maxlength="500" autocomplete="off" aria-label="Название, автор или описание" placeholder="Название, автор или описание…">
+          <button type="submit" aria-label="Найти книги">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+            <span>Найти</span>
+          </button>
+        </form>
+        <details class="catalog-filter-panel" {{advancedOpen}}>
+          <summary>Расширенный поиск</summary>
+          <form class="catalog-search catalog-advanced" action="/" method="get" role="search" aria-label="Расширенный поиск книг">
+            <p class="search-hint">Можно сочетать несколько условий. Пустые поля не ограничивают поиск.</p>
+            <div class="catalog-fields">
+              <label>Название книги<input name="title" type="search" value="{{title}}" maxlength="500" placeholder="Например, Преступление и наказание"></label>
+              <label>Автор<input name="author" type="search" value="{{author}}" maxlength="500" placeholder="Имя или фамилия"></label>
+              <label>Год издания<input name="year" type="number" value="{{year}}" min="1" max="9999" placeholder="Любой"></label>
+              <label class="catalog-content-field">Содержимое книги<input name="content" type="search" value="{{content}}" maxlength="500" placeholder="Слова или фраза из текста"></label>
+              <label>Совпадение в тексте
+                <select name="contentMode">
+                  <option value="words">Все слова в одном разделе</option>
+                  <option value="phrase" {{phraseSelected}}>Фраза с учётом словоформ</option>
+                </select>
+              </label>
+              <label>Теги / тематика<input name="tag" type="search" value="{{tag}}" maxlength="500" placeholder="Например, фантастика"></label>
+              <label class="catalog-content-field">Описание<input name="description" type="search" value="{{description}}" maxlength="500" placeholder="Слова из аннотации"></label>
+            </div>
+            <div class="catalog-search-footer">
+              <label class="semantic-toggle">
+                <input type="checkbox" role="switch" name="semantic" value="1" {{semanticChecked}}>
+                <span>Искать по смыслу <small>Дополнительные совпадения только по содержимому</small></span>
+              </label>
+              <div class="catalog-search-actions">
+                <button type="reset" class="catalog-reset">Сбросить</button>
+                <button type="submit" aria-label="Найти книги">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+                  <span>Найти</span>
+                </button>
+              </div>
+            </div>
+          </form>
+        </details>
+      </div>
       <section data-catalog-shelf data-page="{{page}}" data-size="{{size}}" data-total="{{count}}" aria-labelledby="matches">
         <div class="catalog-section-head">
           <h2 id="matches" tabindex="-1">{{sectionName}} <span>{{count}}</span></h2>
@@ -50,7 +84,7 @@
       </section>
       <p class="search-notice" role="status" data-search-notice></p>
       <section data-semantic-shelf hidden aria-labelledby="meaning">
-        <h2 tabindex="-1" id="meaning">По смыслу</h2>
+        <h2 tabindex="-1" id="meaning">Дополнительно по смыслу</h2>
         <div class="catalog-section-head">
           <span data-count></span>
           <label class="catalog-size" hidden>На странице

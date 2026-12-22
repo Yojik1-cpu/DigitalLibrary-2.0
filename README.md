@@ -4,6 +4,9 @@
 
 Prerequisites are Node.js 22 or newer and Docker Desktop.
 
+See [application checks for issue #32](QA.md) for a clean database setup,
+local test accounts, the browser walkthrough and the results of the test run.
+
 ```powershell
 git clone https://github.com/Yojik1-cpu/DigitalLibrary-2.0.git
 Set-Location DigitalLibrary-2.0
@@ -73,7 +76,8 @@ librarian explicitly saves. Review drafts are server-stored, bound to the
 current session, and expire after one hour; the source EPUB archive is not
 retained. The reader opens saved EPUB sections with their local images and can
 jump to a bookmark's stable position. The catalog searches book metadata.
-Registration remains outside the current product flow. The migration integration test requires a
+Readers can sign up at `/register` with a login and password and enter the catalog immediately.
+Librarian accounts are provisioned separately. The migration integration test requires a
 `TEST_DATABASE_URL` that differs from `DATABASE_URL`; without it the test is
 reported as skipped rather than touching the development database.
 

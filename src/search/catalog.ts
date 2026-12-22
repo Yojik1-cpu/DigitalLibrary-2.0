@@ -87,6 +87,75 @@ export async function lexicalSet(database: Queryable, query: string) {
   };
 }
 
+
+export type CatalogCriteria = {
+  title?: string;
+  author?: string;
+  content?: string;
+  tag?: string;
+  description?: string;
+  year?: string;
+  contentMode?: "words" | "phrase";
+};
+
+export type CatalogSet = { sql: string; values: unknown[] };
+
+// Every populated field is an independent AND condition. Metadata words can
+// match word forms or prefixes, but never migrate into another field.
+export function structuredSet(criteria: CatalogCriteria, includeContent = true): CatalogSet {
+  const values: unknown[] = [];
+  const param = (value: unknown) => "$" + values.push(value);
+  const conditions: string[] = [];
+  const scores: string[] = [];
+  for (const field of ["title", "author", "tag", "description"] as const) {
+    const value = criteria[field];
+    if (!value) continue;
+    const tokens = [...new Set(catalogTokens(value))];
+    if (!tokens.length) { conditions.push("false"); continue; }
+    const p = param(tokens);
+    conditions.push(`NOT EXISTS (
+      SELECT 1 FROM unnest(${p}::text[]) q(word)
+      WHERE NOT EXISTS (
+        SELECT 1 FROM catalog_terms t WHERE t.book_id=b.id AND t.field='${field}'
+          AND (t.token=q.word OR (q.word !~ '^[0-9]+$' AND
+            (t.stem=catalog_stem(q.word) OR (length(q.word)>=2 AND t.token LIKE q.word||'%'))))
+      )
+    )`);
+    if (field === "title" || field === "author") {
+      const phrase = param(tokens.join(" "));
+      scores.push(`CASE WHEN catalog_normalize(b.${field})=${phrase} THEN 10 ELSE 0 END`);
+    }
+  }
+  if (criteria.year) conditions.push("b.year=" + param(criteria.year) + "::int");
+  let contentJoin = "";
+  let contentCte = "";
+  if (includeContent && criteria.content) {
+    const query = param(catalogTokens(criteria.content).join(" "));
+    const fn = criteria.contentMode === "phrase" ? "phraseto_tsquery" : "plainto_tsquery";
+    const document = "to_tsvector('russian'::regconfig, catalog_normalize(s.plain_text))";
+    contentCte = `WITH wanted AS (SELECT ${fn}('russian'::regconfig,${query}) AS query),
+      content_hits AS (
+        SELECT s.book_id, max(ts_rank(${document},w.query)) AS score
+        FROM sections s CROSS JOIN wanted w
+        WHERE ${document} @@ w.query GROUP BY s.book_id
+      ) `;
+    contentJoin = " JOIN content_hits h ON h.book_id=b.id";
+    scores.push("h.score");
+  }
+  return {
+    values,
+    sql: contentCte + `SELECT b.id, ${scores.join(" + ") || "0"} AS rank,
+      ${!!criteria.author} AS author_hit, ${!!criteria.tag} AS tag_hit
+      FROM books b${contentJoin}${conditions.length ? " WHERE " + conditions.join(" AND ") : ""}`,
+  };
+}
+
+export function structuredCatalogPage(
+  database: Queryable, criteria: CatalogCriteria, sort: CatalogSort, page: number, size: number,
+) {
+  return readPage(database, structuredSet(criteria), sort, page, size, true);
+}
+
 export type CatalogPage = { items: CatalogBook[]; total: number; page: number; size: number };
 type PageRow = Omit<CatalogBook, "id"> & {
   id: string | null;

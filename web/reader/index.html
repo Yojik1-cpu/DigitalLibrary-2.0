@@ -29,6 +29,13 @@
     </style>
   </head>
   <body class="reader-page">
+    <header class="site-header reader-site-header">
+      <div class="topbar">
+        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span translate="no">Digital Library</span></a>
+        <nav class="site-navigation" aria-label="Основное меню">{{navigation}}</nav>
+        {{account}}
+      </div>
+    </header>
     <div id="reader" data-book-id="{{bookId}}" data-book-title="{{bookTitle}}"></div>
     <noscript>Для чтения книги включите JavaScript.</noscript>
     <script type="module" src="./main.tsx"></script>
