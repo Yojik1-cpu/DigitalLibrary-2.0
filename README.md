@@ -4,6 +4,9 @@
 
 Prerequisites are Node.js 22 or newer and Docker Desktop.
 
+See [application checks for issue #32](QA.md) for a clean database setup,
+local test accounts, the browser walkthrough and the results of the test run.
+
 ```powershell
 git clone https://github.com/Yojik1-cpu/DigitalLibrary-2.0.git
 Set-Location DigitalLibrary-2.0
