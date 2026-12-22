@@ -135,10 +135,13 @@ const imageTypes = new Map([
   ["image/webp", { extension: "webp", signature: /^RIFF[\s\S]{4}WEBP/ }],
 ]);
 
-// Some FB2 archives recompress JPEGs as WebP without updating the binary's MIME type.
+// Flibusta archives can recompress JPEG/PNG as WebP while preserving the original MIME label.
+const recompressedRasterLabels = new Set(["image/jpeg", "image/jpg", "image/png"]);
 function imageType(mime: string, data: Buffer) {
   const declared = imageTypes.get(mime);
-  if (mime !== "image/jpeg" || data.length < 20 || data.readUInt32LE(4) + 8 !== data.length) return declared;
+  if (!recompressedRasterLabels.has(mime) || data.length < 20 ||
+      !imageTypes.get("image/webp")!.signature.test(data.subarray(0, 12).toString("latin1")) ||
+      data.readUInt32LE(4) + 8 !== data.length) return declared;
   const size = data.readUInt32LE(16);
   if (size > 0 && size <= data.length - 20 && /^VP8[ LX]$/.test(data.toString("latin1", 12, 16))) {
     return imageTypes.get("image/webp");

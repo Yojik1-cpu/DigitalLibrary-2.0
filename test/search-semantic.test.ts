@@ -73,17 +73,18 @@ test("Qwen catalog retrieval uses a single instructed query and keeps weak hits 
     return { status:"ready" as const, vector:[1,0] };
   } } };
   const result = await findBooks(deps, "раскольников", 5, await lexicalSet(pool,"раскольников"));
-  assert.deepEqual(result.items.map(item => item.id), ["6","1","3"]);
+  assert.deepEqual(result.items.map(item => item.id), ["6","1","3","4","5"]);
   assert.equal(result.items[2].passage?.position.offset, 0);
   assert.equal(calls.length, 1);
   assert.match(calls[0], /^Instruct: .+\nQuery:Раскольников$/);
   assert.equal((await findSimilar(deps,"2","раскольников",1)).items.length, 1);
   assert.equal(calls[1], "раскольников");
 
-  // Repetition alone shouldn't make an unrelated novel the only match for a name.
+  // A single compatible remaining book is still eligible for the nearest-available fallback.
   await pool.query("DELETE FROM books WHERE id<>3");
   const missing = await findBooks(deps, "Unknown Name", 5, await lexicalSet(pool,"Unknown Name"));
-  assert.equal(missing.status, "not_found");
+  assert.equal(missing.status, "found");
+  assert.deepEqual(missing.items.map(x => x.id), ["3"]);
 });
 
 test("one vector searches both sources, skipping all 100 fast books before limiting and incompatible profiles", {
@@ -131,5 +132,6 @@ test("one vector searches both sources, skipping all 100 fast books before limit
     assert.equal(reply.status, "unavailable");
   }
   const empty = await findBooks({ ...deps, queue: { async embed() { return {status:"ready",vector:[0,1]}; } } },query,2,set);
-  assert.equal(empty.status, "not_found");
+  assert.equal(empty.status, "found");
+  assert.deepEqual(empty.items.map(x=>x.id), ["101","102"]);
 });

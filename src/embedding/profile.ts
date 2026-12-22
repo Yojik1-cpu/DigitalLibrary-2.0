@@ -8,6 +8,7 @@ export type SearchProfile = {
   dimensions: number;
   maxDistance: number;
   candidates: number;
+  catalogFallback?: { minimum: number; floorDistance: number; step: number };
   catalog?: { instruction: string; maxDistance: number; singleDistance: number; minChars: number };
 };
 
@@ -46,6 +47,11 @@ export async function readProfile(env: NodeJS.ProcessEnv = process.env): Promise
   const maxDistance = env.SEARCH_MAX_DISTANCE === undefined ? 0.25 : Number(required("SEARCH_MAX_DISTANCE"));
   if (!(maxDistance >= 0 && maxDistance <= 2)) throw new Error("Invalid SEARCH_MAX_DISTANCE");
   const candidates = integer("SEARCH_CANDIDATES", 128);
+  const minResults = integer("SEARCH_CATALOG_MIN_RESULTS", 5, 5);
+  const floorSimilarity = env.SEARCH_CATALOG_FLOOR_SIMILARITY === undefined ? 0.4 : Number(required("SEARCH_CATALOG_FLOOR_SIMILARITY"));
+  const distanceStep = env.SEARCH_CATALOG_STEP === undefined ? 0.05 : Number(required("SEARCH_CATALOG_STEP"));
+  if (!(floorSimilarity >= 0 && floorSimilarity <= 1)) throw new Error("Invalid SEARCH_CATALOG_FLOOR_SIMILARITY");
+  if (!(distanceStep >= 0.005 && distanceStep <= 1)) throw new Error("Invalid SEARCH_CATALOG_STEP");
   const modulePath = env.EMBED_COUNTER_MODULE?.trim();
   const counterMode = modulePath ? "module" : "estimated";
   let count = estimatedBudget.count;
@@ -62,6 +68,7 @@ export async function readProfile(env: NodeJS.ProcessEnv = process.env): Promise
   return {
     id: JSON.stringify(["input-v1", model, revision, dimensions, counterMode, target, max, overlap]),
     revision, dimensions, maxDistance, candidates,
+    catalogFallback: { minimum: minResults, floorDistance: 1 - floorSimilarity, step: distanceStep },
     // Query-side calibration only. Document vectors and in-book search keep their original profile.
     catalog: model === "qwen3-embedding:0.6b" && dimensions === 1024 ? {
       instruction: "Given a book search query, retrieve passages from literary works featuring the named character, scene or plot, including translations.",
