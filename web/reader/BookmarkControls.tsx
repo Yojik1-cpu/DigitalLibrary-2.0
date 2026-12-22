@@ -4,6 +4,13 @@ import type { ReaderBookmark, ReaderBookmarks } from "../../src/contracts/bookma
 import type { ReaderSection } from "../../src/contracts/book.js";
 import { bookmarkPosition } from "./position.js";
 
+const personal = { id: "local", name: "Мои закладки" };
+
+function placementOptions(groups: ReaderBookmarks["groups"], groupId: string | null) {
+  const current = groups.find(group => group.id === groupId);
+  return current ? [current, personal, ...groups.filter(group => group.id !== current.id)] : [personal, ...groups];
+}
+
 type Position = NonNullable<ReturnType<typeof bookmarkPosition>>;
 type Props = {
   api: string;
@@ -42,8 +49,10 @@ function BookmarkDialog({ api, sectionId, groupId, position, onClose }: {
       .then(async response => {
         if (!response.ok) throw new Error();
         const result: ReaderBookmarks = await response.json();
+        if (controller.signal.aborted) return;
         setData(result);
-        setPlacements([groupId && result.groups.some(group => group.id === groupId) ? groupId : "local"]);
+        // Never silently redirect a bookmark to personal if its group was removed.
+        setPlacements(!groupId ? [personal.id] : result.groups.some(group => group.id === groupId) ? [groupId] : []);
       })
       .catch(() => {
         if (!controller.signal.aborted) setError("Не удалось загрузить закладки раздела.");
@@ -118,8 +127,10 @@ function BookmarkDialog({ api, sectionId, groupId, position, onClose }: {
           </label>
           <fieldset disabled={busy}>
             <legend>Куда сохранить</legend>
-            {[{ id: "local", name: "Личные закладки" }, ...data.groups].map(({ id, name }) => (
-              <label key={id}><input type="checkbox" checked={placements.includes(id)}
+            {groupId && !data.groups.some(group => group.id === groupId) &&
+              <p role="status">Исходная группа больше недоступна. Выберите, куда сохранить закладку.</p>}
+            {placementOptions(data.groups, groupId).map(({ id, name }) => (
+              <label key={id}><input type="checkbox" value={id} checked={placements.includes(id)}
                 onChange={event => {
                   const checked = event.target.checked;
                   setPlacements(current => checked ? [...current, id] : current.filter(value => value !== id));

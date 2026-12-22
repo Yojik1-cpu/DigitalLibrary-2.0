@@ -64,6 +64,16 @@ test("groups show only their own bookmark placements", {
 
     const first = await group(one.id);
     const second = await group(two.id);
+    for (const [page, id] of [[first, one.id], [second, two.id]] as const) {
+      assert.ok(page.body.includes(`class="book-title" href="/books/${book.id}?groupId=${id}"`));
+      const card = await app.inject({ url: `/books/${book.id}?groupId=${id}`, headers });
+      assert.equal(card.statusCode, 200);
+      assert.ok(card.body.includes(`href="/reader/${book.id}?groupId=${id}"`));
+      assert.ok(card.body.includes(`href="/reader/${book.id}?entry=continue&amp;groupId=${id}"`));
+    }
+    const foreignHeaders = {cookie: `dl_session=${createSessionToken(other.id, sessionSecret)}`};
+    assert.equal((await app.inject({url: `/books/${book.id}?groupId=${one.id}`, headers: foreignHeaders})).statusCode, 404);
+    assert.equal((await app.inject({url: `/books/${book.id}?groupId=bad`, headers})).statusCode, 404);
     assert.doesNotMatch(first.body + second.body, /Personal note|Открыть в читалке/);
     assert.match(first.body, /Group note/);
     assert.ok(first.body.includes(`&amp;groupId=${one.id}`));
@@ -84,6 +94,8 @@ test("groups show only their own bookmark placements", {
     assert.match((await group(two.id)).body, /Shared note/);
     assert.equal((await mutate(`/my-groups/${two.id}/books/${book.id}/remove`)).statusCode, 303);
     assert.match((await group(two.id)).body, /Закладок пока нет/);
+    assert.equal((await app.inject({url: `/books/${book.id}?groupId=${two.id}`, headers})).statusCode, 404);
+    assert.equal((await app.inject({url: `/books/${book.id}`, headers})).statusCode, 200);
     const localList = await app.inject({ url: "/my-bookmarks/local", headers });
     assert.match(localList.body, /Personal note/);
     assert.match(localList.body, /Shared note/);
