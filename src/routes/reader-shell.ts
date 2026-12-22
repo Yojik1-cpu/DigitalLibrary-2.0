@@ -1,3 +1,4 @@
+import { gzipText } from "../http/gzip-text.js";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -54,7 +55,7 @@ export function registerReaderShellRoutes(
   app.get("/reader/:bookId", renderReader);
   app.get("/books/:bookId/read", renderReader);
 
-  app.get<{ Params: { filename: string } }>("/reader-assets/assets/:filename", async (request, reply) => {
+  app.get<{ Params: { filename: string } }>("/reader-assets/assets/:filename", { onSend: gzipText }, async (request, reply) => {
     const { filename } = request.params;
     if (!/^[\w.-]+$/.test(filename)) return reply.code(404).send();
     const asset = "assets/" + filename;
