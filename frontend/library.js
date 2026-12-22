@@ -329,7 +329,20 @@ for (const picker of document.querySelectorAll("[data-book-picker]")) {
 
 const catalog = document.querySelector("[data-catalog-shelf]");
 if (catalog) {
-  const form = document.querySelector(".catalog-search");
+  const form = document.querySelector(".catalog-advanced");
+  const queryField = form.querySelector('[name="content"]');
+  const meaning = form.querySelector('[name="semantic"]');
+  function syncContentOptions() {
+    const blank = !queryField.value.trim();
+    meaning.disabled = blank;
+    form.querySelector('[name="contentMode"]').disabled = blank;
+    form.querySelector(".semantic-toggle small").textContent = blank
+      ? "Введите запрос в поле «Содержимое книги»."
+      : "Покажем похожие фрагменты отдельным списком.";
+  }
+  queryField.addEventListener("input", syncContentOptions);
+  window.addEventListener("pageshow", syncContentOptions);
+  syncContentOptions();
   const modal = document.querySelector("[data-book-modal]");
   const content = modal.querySelector("[data-modal-content]");
   const status = document.querySelector("[data-catalog-status]");
@@ -396,11 +409,12 @@ if (catalog) {
       shelf.hidden = jump.hidden = !total;
       jump.querySelector("span").textContent = total;
       shelf.querySelector("[data-count]").textContent = "Найдено книг — " + total;
-      const partial = "Некоторые книги ещё обрабатываются. Если не нашли нужную, попробуйте немного позже.";
-      const offline = "Часть поиска временно недоступна. Попробуйте ещё раз позже.";
+      const partial = "Поиск по смыслу охватил только часть книг. Обычный поиск работает по всему каталогу.";
+      const offline = "Поиск по смыслу временно недоступен. Результаты обычного поиска сохранены.";
       const empty = !total && !Number(catalog.dataset.total) ? "Ничего не найдено. Попробуйте изменить или убрать один из фильтров." : "";
       notice.textContent = data.status === "unavailable" ? offline :
-        data.partial || data.status === "indexing" ? partial : empty;
+        data.status === "indexing" ? "Книги ещё индексируются. Повторите поиск позже." :
+        data.partial ? partial : empty;
     }
     status.textContent = (shelf === catalog ? "Каталог" : "По смыслу") + ". Страница " + page + ". Найдено книг — " + total;
   }

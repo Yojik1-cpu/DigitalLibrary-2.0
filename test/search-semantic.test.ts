@@ -119,6 +119,7 @@ test("one vector searches both sources, skipping all 100 fast books before limit
   assert.equal((await findSimilar(deps, "102", query, 2)).items.length, 0);
   assert.equal(calls, 0);
   const books = await findBooks(deps, query, 2, set);
+  assert.equal(books.partial, true, "other profiles and dimensions are excluded");
   assert.equal(calls, 1);
   assert.deepEqual(books.items.map(b => b.id), ["101","102"]);
   assert.equal(books.items[0].passage?.position.offset, 0);
@@ -132,4 +133,10 @@ test("one vector searches both sources, skipping all 100 fast books before limit
   }
   const empty = await findBooks({ ...deps, queue: { async embed() { return {status:"ready",vector:[0,1]}; } } },query,2,set);
   assert.equal(empty.status, "not_found");
+  const scope = { sql: "SELECT id FROM books WHERE id IN (100,101)", values: [] };
+  assert.equal((await findBooks(deps, query, 2, set, scope)).partial, false);
+  await pool.query("UPDATE book_search_index SET status='failed' WHERE kind='text' AND book_id=100");
+  assert.equal((await findBooks(deps, query, 2, set, scope)).partial, true);
+  await pool.query("UPDATE book_search_index SET profile='old' WHERE kind='text' AND book_id=101");
+  assert.equal((await findBooks(deps, query, 2, set, scope)).status, "unavailable");
 });
