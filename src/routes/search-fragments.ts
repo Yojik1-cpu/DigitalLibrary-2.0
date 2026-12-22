@@ -56,14 +56,14 @@ export function registerSearchFragmentRoutes(app: FastifyInstance, options: Auth
       }
       const cached = service.results.read(key, scope, !!source && request.query.q === undefined);
       if (cached.code !== 200) return reply.code(cached.code).send({ error: "Результат недоступен" });
-      const { items, query } = cached.entry;
+      const { items, displayQuery } = cached.entry;
       const offset = (Number(page) - 1) * Number(size);
       const selected = source ? items.filter(item => item.id === bookId) : items.slice(offset, offset + Number(size));
       const passages = selected.flatMap(item => item.passage ?? []);
       if (source && !passages.length) return reply.code(404).send({ error: "Фрагмент не найден" });
       const hits = await verifyPassages(service, bookId, passages);
       if (!hits || revision !== await revisionOf(service, target)) return stale();
-      if (source) return { query, hit: hits[0] };
+      if (source) return { query: displayQuery, hit: hits[0] };
       return { status: "found", total: items.length, hits, revision, resultId: key, partial: false };
     },
   );

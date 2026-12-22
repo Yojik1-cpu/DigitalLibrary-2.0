@@ -1,4 +1,4 @@
-import { lexicalSet } from "../search/catalog.js";
+import { lexicalSet, structuredSet, structuredCatalogPage, type CatalogCriteria } from "../search/catalog.js";
 import { findBooks } from "../search/semantic.js";
 import { revisionOf, scopeFor, type SearchService } from "../search/search-results.js";
 import type { ResultMeta } from "../contracts/search.js";
@@ -64,40 +64,69 @@ function booksMarkup(
   }
   if (books.length === 0) {
     if (query !== undefined) {
-      return `<p class="empty-state" role="status">По этому запросу ничего не найдено. Попробуйте часть названия или фамилию автора.</p>`;
+      return `<p class="empty-state" role="status">По этому запросу ничего не найдено. Попробуйте изменить или убрать один из фильтров.</p>`;
     }
     return `<div class="empty-state"><span class="empty-icon" aria-hidden="true">□</span><strong>В каталоге пока нет книг</strong><p>Новые книги появятся здесь.</p></div>`;
   }
   return `<ul class="catalog-grid">${books.map((book) => bookItem(book, role, csrfToken)).join("")}</ul>`;
 }
 
-type Query = { view?: string; revision?: string; resultId?: string; q?: string; sort?: string; page?: string; size?: string; branch?: string };
-type Selection = { q?: string; sort: CatalogSort; page: number; size: number };
+const criteriaFields = ["title", "author", "content", "tag", "description", "year"] as const;
+type Query = { view?: string; revision?: string; resultId?: string; q?: string; sort?: string; page?: string; size?: string; branch?: string; semantic?: string; contentMode?: string } &
+  Partial<Record<typeof criteriaFields[number], string>>;
+type Selection = { q?: string; criteria?: CatalogCriteria; semantic: boolean; sort: CatalogSort; page: number; size: number };
 const defaultSize = 6;
 
 function selection(params: Query): Selection | null {
-  const q = params.q === undefined ? undefined : typeof params.q === "string" ? params.q.trim() : "";
-  const sort = !q || params.sort === "alphabetical" ? "alphabetical" : "relevance";
+  const criteria: CatalogCriteria = {};
+  for (const field of criteriaFields) {
+    const value = params[field];
+    if (value === undefined) continue;
+    if (typeof value !== "string" || value.length > 500) return null;
+    if (value.trim()) criteria[field] = value.trim();
+  }
+  if (criteria.year && !/^[1-9]\d{0,3}$/.test(criteria.year)) return null;
+  if (params.contentMode !== undefined && params.contentMode !== "words" && params.contentMode !== "phrase") return null;
+  if (params.semantic !== undefined && params.semantic !== "1" && params.semantic !== "0") return null;
+  if (params.q !== undefined && (typeof params.q !== "string" || params.q.length > 500)) return null;
+  const advanced = criteriaFields.some(field => params[field] !== undefined);
+  const hasCriteria = Object.keys(criteria).length > 0;
+  if (criteria.content) criteria.contentMode = params.contentMode === "phrase" ? "phrase" : "words";
+  const q = advanced ? undefined : params.q?.trim();
+  const sort = !(q || hasCriteria) || params.sort === "alphabetical" ? "alphabetical" : "relevance";
   const number = (value: string | undefined, fallback: number) => value === undefined ? fallback
     : typeof value === "string" && /^[1-9]\d*$/.test(value) ? Number(value) : NaN;
   const page = number(params.page, 1);
   const size = number(params.size, defaultSize);
   if (!Number.isSafeInteger(size) || size > 96 || !Number.isSafeInteger((page - 1) * size)) return null;
-  return { q, sort, page, size };
+  return { q, criteria: hasCriteria ? criteria : undefined, semantic: !!criteria.content && params.semantic === "1", sort, page, size };
 }
 
-function getPage(database: Queryable, { q, sort, page, size }: Selection) {
-  return q === undefined ? listCatalog(database, page, size) : catalogPage(database, q, sort, page, size);
+function identity(current: Selection): string {
+  return current.criteria ? JSON.stringify(current.criteria) : current.q ?? "";
 }
 
-function catalogHref({ q, sort, page, size }: Selection): string {
+function getPage(database: Queryable, { q, criteria, sort, page, size }: Selection) {
+  return criteria ? structuredCatalogPage(database, criteria, sort, page, size)
+    : q === undefined ? listCatalog(database, page, size) : catalogPage(database, q, sort, page, size);
+}
+
+function searchParams({ q, criteria, semantic, sort }: Selection): URLSearchParams {
   const params = new URLSearchParams();
-  if (q !== undefined) {
-    params.set("sort", sort);
-    params.set("q", q);
+  if (q !== undefined || criteria) params.set("sort", sort);
+  if (q !== undefined) params.set("q", q);
+  if (criteria) {
+    for (const field of criteriaFields) if (criteria[field]) params.set(field, criteria[field]!);
+    if (criteria.contentMode) params.set("contentMode", criteria.contentMode);
+    if (semantic) params.set("semantic", "1");
   }
-  if (page > 1) params.set("page", String(page));
-  if (size !== defaultSize) params.set("size", String(size));
+  return params;
+}
+
+function catalogHref(current: Selection): string {
+  const params = searchParams(current);
+  if (current.page > 1) params.set("page", String(current.page));
+  if (current.size !== defaultSize) params.set("size", String(current.size));
   return params.size ? `/?${params}` : "/";
 }
 
@@ -122,8 +151,7 @@ function pagination(current: Selection, result: CatalogPage): string {
   }
   if (page < last) links.push(link(page + 1, "Следующая страница", "›", "next"));
   const jump = last > 5 ? `<form action="/" method="get" class="page-jump">
-    ${current.q === undefined ? "" : `<input type="hidden" name="q" value="${escapeHtml(current.q)}">`}
-    <input type="hidden" name="sort" value="${current.sort}">
+    ${[...searchParams(current)].map(([key, value]) => `<input type="hidden" name="${key}" value="${escapeHtml(value)}">`).join("")}
     <input type="hidden" name="size" value="${size}">
     <label>Страница <input type="number" inputmode="numeric" name="page" min="1" max="${last}" required value="${Math.min(last,page)}" autocomplete="off"></label>
     <button type="submit">Перейти</button></form>` : "";
@@ -140,20 +168,21 @@ export function registerCatalogRoutes(
     const current = selection(request.query);
     const { branch = "lexical", revision: expected, resultId } = request.query;
     if (!current || (branch !== "lexical" && branch !== "semantic") ||
-        (branch === "semantic" && (!current.q || (!expected && !resultId)))) {
+        (branch === "semantic" && (!(current.criteria ? current.semantic && current.criteria.content : current.q) || (!expected && !resultId)))) {
       return reply.code(400).send({ error: "Неверные параметры поиска" });
     }
     reply.header("Cache-Control", "private, no-store");
     const { search, database } = options;
-    const { q = "", sort, page, size } = current;
-    const revision = q ? await revisionOf(search) : "";
+    const { q, criteria, sort, page, size } = current;
+    const keyQuery = identity(current);
+    const revision = q || current.semantic ? await revisionOf(search) : "";
     const stale = () => reply.code(409).send({ error: "Обновите результаты поиска" });
     if (expected && expected !== revision) return stale();
     const respond = async (result: CatalogPage, meta: ResultMeta) => {
-      if (q && revision !== await revisionOf(search)) return stale();
+      if (revision && revision !== await revisionOf(search)) return stale();
       const markup = request.query.view === "shelf"
-        ? (q && !result.total ? "" : booksMarkup(result.items, access.user.role,
-            csrfTokenForSession(access.sessionToken, options.sessionSecret), current.q)) + pagination(current, result)
+        ? booksMarkup(result.items, access.user.role,
+            csrfTokenForSession(access.sessionToken, options.sessionSecret), criteria ? keyQuery : q) + pagination(current, result)
         : undefined;
       return { ...result, ...meta, markup, readerId: access.user.id };
     };
@@ -161,15 +190,17 @@ export function registerCatalogRoutes(
       const result = await getPage(database, current);
       return respond(result, { revision, partial: false, status: result.total ? "found" : "not_found" });
     }
-    const scope = scopeFor(access, search, q, revision);
+    const scope = scopeFor(access, search, keyQuery, revision);
     let key = resultId;
     if (!key) {
-      const { items, ...meta } = await findBooks(search, q, search.profile?.candidates ?? 0, await lexicalSet(database, q));
+      const { items, ...meta } = await findBooks(search, criteria?.content ?? q ?? "", search.profile?.candidates ?? 0,
+        criteria ? structuredSet(criteria) : await lexicalSet(database, q ?? ""),
+        criteria ? structuredSet(criteria, false) : undefined);
       if (revision !== await revisionOf(search)) return stale();
       if (meta.status === "indexing" || meta.status === "unavailable") {
         return respond({ items: [], total: 0, page, size }, { ...meta, revision });
       }
-      key = search.results.save(scope, items, meta.partial);
+      key = search.results.save(scope, items, meta.partial, criteria?.content ?? q);
     }
     const cached = search.results.read(key, scope);
     if (cached.code !== 200) return reply.code(cached.code).send({ error: "Результат недоступен" });
@@ -192,26 +223,31 @@ export function registerCatalogRoutes(
     const current = selection(request.query);
     if (!current) return reply.code(400).send({ error: "Неверный номер или размер страницы" });
 
-    const { q, sort } = current;
-    const revision = q ? await revisionOf(options.search) : "";
+    const { q, criteria, sort, semantic } = current;
+    const keyQuery = identity(current);
+    const revision = q || semantic ? await revisionOf(options.search) : "";
     const result = await getPage(options.database, current);
     const template = await readFile(templatePath, "utf8");
     const csrf = csrfTokenForSession(access.sessionToken, options.sessionSecret);
     const books = result.total && !result.items.length
       ? '<p class="empty-state" role="status">Такой страницы нет. Выберите другую страницу.</p>'
-      : booksMarkup(result.items, access.user.role, csrf, q);
+      : booksMarkup(result.items, access.user.role, csrf, criteria ? keyQuery : q);
     const alphabetical = sort === "alphabetical";
     const content = renderApplicationPage(
       template,
       {
         revision, sort, readerId: access.user.id,
-        mode: q ? "results" : "home",
+        mode: keyQuery ? "results" : "home",
         alphabeticalCurrent: alphabetical ? "page" : "false",
         relevanceCurrent: alphabetical ? "false" : "page",
-        searchQuery: q,
+        legacyQuery: q,
+        legacyQueryHidden: q ? "" : "hidden",
+        ...criteria,
+        semanticChecked: semantic ? "checked" : "",
+        phraseSelected: criteria?.contentMode === "phrase" ? "selected" : "",
         alphabeticalHref: catalogHref({ ...current, sort: "alphabetical", page: 1 }),
         relevanceHref: catalogHref({ ...current, sort: "relevance", page: 1 }),
-        sectionName: q ? "Совпадения" : "Все книги",
+        sectionName: keyQuery ? "Совпадения" : "Все книги",
         count: String(result.total),
         page: String(result.page),
         size: String(result.size),
@@ -220,7 +256,6 @@ export function registerCatalogRoutes(
       "catalog",
     );
     reply.type("text/html; charset=utf-8").header("Cache-Control", "private, no-store");
-    const initial = q && !result.total ? "<noscript>" + books + "</noscript>" : books;
-    return content.replace("<!-- shelf -->", () => initial + pagination(current, result));
+    return content.replace("<!-- shelf -->", () => books + pagination(current, result));
   });
 }

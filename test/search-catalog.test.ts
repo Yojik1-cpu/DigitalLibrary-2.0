@@ -3,7 +3,7 @@ import test from "node:test";
 import { migrate } from "../db/migrate.js";
 import { buildApp } from "../src/app.js";
 import { createSessionToken } from "../src/auth.js";
-import { searchCatalog } from "../src/search/catalog.js";
+import { searchCatalog, structuredSet } from "../src/search/catalog.js";
 import { createTestDatabase } from "./database.js";
 
 const sessionSecret = "search-catalog-test-secret";
@@ -162,4 +162,48 @@ test("catalog pages count the entire lexical result and reject invalid parameter
   }
   const empty = await app.inject({ headers, url: "/api/search/catalog?q=%20" });
   assert.equal(empty.json().total, 0);
+});
+
+
+test("structured catalog filters bind values independently and use indexed full text only for content", () => {
+  const criteria = { title: "Весна", author: "Раскольников", content: "жизнь канареек", tag: "птицы", description: "рассказ", year: "1901", contentMode: "phrase" as const };
+  const { sql, values } = structuredSet(criteria);
+  assert.match(sql, /t\.field='title'/);
+  assert.match(sql, /t\.field='author'/);
+  assert.match(sql, /t\.field='tag'/);
+  assert.match(sql, /t\.field='description'/);
+  assert.match(sql, /phraseto_tsquery/);
+  assert.match(sql, /to_tsvector\('russian'::regconfig, catalog_normalize\(s\.plain_text\)\)/);
+  assert.match(sql, /b\.year=\$\d+::int/);
+  assert.deepEqual(values, [["весна"], "весна", ["раскольников"], "раскольников", ["птицы"], ["рассказ"], "1901", "жизнь канареек"]);
+  assert.doesNotMatch(sql, /раскольников|канареек/);
+  const scope = structuredSet(criteria, false);
+  assert.doesNotMatch(scope.sql, /sections|tsquery|embedding/);
+  assert.deepEqual(scope.values, values.slice(0, -1));
+  assert.match(structuredSet({content:"птицы"}).sql, /plainto_tsquery/);
+});
+
+test("the default catalog route requires no worker or revision lookup and rejects disabled semantic mode", async t => {
+  const calls: string[] = [];
+  const app = buildApp({ sessionSecret, database: {
+    async query<Row>(sql: string) {
+      calls.push(sql);
+      if (sql.includes("FROM users WHERE id")) return { rows: [{ id: "1", role: "reader", login: "reader" } as Row], rowCount: 1 };
+      assert.match(sql, /WITH found AS MATERIALIZED/);
+      assert.match(sql, /t\.field='author'/);
+      assert.match(sql, /FROM sections s/);
+      assert.doesNotMatch(sql, /embedding|book_search_index/);
+      return { rows: [{ id: null, total: 0 } as Row], rowCount: 1 };
+    },
+  } });
+  t.after(() => app.close());
+  const params = new URLSearchParams({ author: "Раскольников", content: "жизнь канареек" });
+  const response = await app.inject({ url: `/api/search/catalog?${params}`, headers });
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.json().total, 0);
+  assert.equal(response.json().revision, "");
+  assert.equal(calls.length, 2);
+  const disabled = await app.inject({ url: `/api/search/catalog?${params}&branch=semantic&revision=x`, headers });
+  assert.equal(disabled.statusCode, 400);
+  assert.equal(calls.length, 3);
 });

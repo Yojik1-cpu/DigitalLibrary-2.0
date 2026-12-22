@@ -47,6 +47,7 @@ test(
         { id: "009_epub_contents" },
         { id: "010_catalog_terms" },
         { id: "011_search_jobs" },
+        { id: "012_catalog_content" },
       ]);
       assert.deepEqual(secondMigrations.rows, firstMigrations.rows);
       assert.deepEqual(

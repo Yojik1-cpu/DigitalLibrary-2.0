@@ -337,37 +337,45 @@ if (catalog) {
   const semantic = main.querySelector("[data-semantic-shelf]");
   const notice = main.querySelector("[data-search-notice]");
   const jump = catalog.querySelector(".shelf-jump");
-  const field = form.elements.namedItem("q");
   const readerId = main.dataset.reader;
   const columns = () => Number(getComputedStyle(catalog).getPropertyValue("--columns"));
   let width = columns();
-  let query = new URLSearchParams(location.search).has("q") ? field.defaultValue : undefined;
+  const search = new URLSearchParams(location.search);
+  const filters = new URLSearchParams();
+  for (const key of ["title", "author", "content", "tag", "description", "year"]) {
+    if (search.get(key)?.trim()) filters.set(key, search.get(key).trim());
+  }
+  if (filters.size === 0 && search.has("q")) filters.set("q", search.get("q").trim());
+  if (filters.has("content")) filters.set("contentMode", search.get("contentMode") === "phrase" ? "phrase" : "words");
+  const semanticEnabled = filters.has("content") && search.get("semantic") === "1";
+  if (semanticEnabled) filters.set("semantic", "1");
+  const query = [...filters.entries()].some(([key, value]) => key !== "contentMode" && key !== "semantic" && value);
+  const withFilters = params => {
+    for (const [key, value] of filters) params.set(key, value);
+    return params;
+  };
   let sort = main.dataset.sort;
   let revision = main.dataset.revision;
   let resultId;
-  let generation = 0;
-  let controller = new AbortController();
+  const controller = new AbortController();
   let retried = false;
   const pendingPage = { lexical: 0, semantic: 0 };
   const branch = shelf => shelf === catalog ? "lexical" : "semantic";
   const selector = shelf => shelf.querySelector("select");
   const pageSize = shelf => columns() * Number(selector(shelf).value);
   const sortLinks = main.querySelectorAll(".sort-options a");
-  const home = form.nextElementSibling;
   function heading() {
     document.body.dataset.mode = query ? "results" : "home";
-    if (query && form.parentElement === main) document.querySelector("[data-search-slot]").append(form);
-    if (!query && form.parentElement !== main) main.insertBefore(form, home);
     for (const link of sortLinks) {
       const by = link.dataset.order;
       link.setAttribute("aria-current", by === sort ? "page" : "false");
-      link.href = "/?" + new URLSearchParams({ q: query || "", sort: by, size: String(pageSize(catalog)) });
+      link.href = "/?" + withFilters(new URLSearchParams({ sort: by, size: String(pageSize(catalog)) }));
     }
   }
   function address() {
     const params = new URLSearchParams({ page: catalog.dataset.page, size: catalog.dataset.size });
-    if (query !== undefined) { params.set("q", query); params.set("sort", sort); }
-    return "/?" + params;
+    if (filters.size) params.set("sort", sort);
+    return "/?" + withFilters(params);
   }
   function draw(shelf, data) {
     const { total, page, size, markup } = data;
@@ -390,7 +398,7 @@ if (catalog) {
       shelf.querySelector("[data-count]").textContent = "Найдено книг — " + total;
       const partial = "Некоторые книги ещё обрабатываются. Если не нашли нужную, попробуйте немного позже.";
       const offline = "Часть поиска временно недоступна. Попробуйте ещё раз позже.";
-      const empty = !total && !Number(catalog.dataset.total) ? "Ничего не найдено. Попробуйте часть названия или фамилию автора." : "";
+      const empty = !total && !Number(catalog.dataset.total) ? "Ничего не найдено. Попробуйте изменить или убрать один из фильтров." : "";
       notice.textContent = data.status === "unavailable" ? offline :
         data.partial || data.status === "indexing" ? partial : empty;
     }
@@ -398,23 +406,23 @@ if (catalog) {
   }
 
   async function load(shelf, page, fresh = false) {
-    if (shelf === semantic && !query) return false;
+    if (shelf === semantic && !semanticEnabled) return false;
     const name = branch(shelf);
-    const expected = generation;
     const serial = ++pendingPage[name];
     const { signal } = controller;
     const size = pageSize(shelf);
     const params = new URLSearchParams({ view: "shelf", branch: name, sort, page: String(page), size: String(size) });
-    if (query !== undefined) params.set("q", query);
+    withFilters(params);
     if (revision && !fresh) params.set("revision", revision);
     if (shelf === semantic && resultId) params.set("resultId", resultId);
-    const outdated = () => signal.aborted || generation !== expected || pendingPage[name] !== serial;
+    const outdated = () => signal.aborted || pendingPage[name] !== serial;
     try {
       const response = await fetch("/api/search/catalog?" + params, { signal });
       const data = await response.json();
       if (outdated()) return false;
       if (response.status === 409 && !retried) {
-        void start(query, true);
+        retried = true;
+        location.reload();
         return false;
       }
       if (!response.ok || !Array.isArray(data.items) || typeof data.markup !== "string" ||
@@ -435,36 +443,6 @@ if (catalog) {
     }
   }
 
-  async function start(next, retry = false) {
-    generation++;
-    const expected = generation;
-    controller.abort();
-    controller = new AbortController();
-    retried = retry;
-    if (!retry) sort = next ? "relevance" : "alphabetical";
-    const previous = query;
-    query = next;
-    notice.textContent = next ? "Ищем книги…" : "";
-    if (!await load(catalog, 1, true)) {
-      if (generation === expected) { query = previous; sort = sortLinks[0].getAttribute("aria-current") === "page" ? "relevance" : "alphabetical"; }
-      return;
-    }
-    if (generation !== expected) return;
-    const focused = form.contains(document.activeElement);
-    heading();
-    if (focused && !form.contains(document.activeElement)) field.focus({ preventScroll: true });
-    resultId = undefined;
-    semantic.hidden = jump.hidden = true;
-    semantic.querySelector("[data-books]").replaceChildren();
-    if (!next) return;
-    notice.textContent = "Ищем ещё книги для вас…";
-    await load(semantic, 1);
-  }
-
-  form.addEventListener("submit", event => {
-    event.preventDefault();
-    void start(field.value.trim());
-  });
   function fitPage() {
     if (modal.open) return;
     for (const shelf of [catalog, semantic]) {
@@ -526,11 +504,11 @@ if (catalog) {
       selector(semantic).value = saved.rows || "1";
     }
     if (Number(catalog.dataset.size) !== pageSize(catalog)) fitPage();
-    if (query) {
-      notice.textContent = "Ищем ещё книги для вас…";
+    if (semanticEnabled) {
+      notice.textContent = "Ищем дополнительные совпадения по содержимому…";
       await load(semantic, restore ? saved.page : 1);
     }
-    if (restore && generation === 0) scrollTo(0, saved.y);
+    if (restore) scrollTo(0, saved.y);
   }
   function positionFromServer() {
     return { page: Number(catalog.dataset.page), size: Number(catalog.dataset.size), total: Number(catalog.dataset.total) };
