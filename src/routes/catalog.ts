@@ -241,7 +241,7 @@ export function registerCatalogRoutes(
         alphabeticalCurrent: alphabetical ? "page" : "false",
         relevanceCurrent: alphabetical ? "false" : "page",
         legacyQuery: q,
-        legacyQueryHidden: q ? "" : "hidden",
+        advancedOpen: criteria ? "open" : "",
         ...criteria,
         semanticChecked: semantic ? "checked" : "",
         phraseSelected: criteria?.contentMode === "phrase" ? "selected" : "",

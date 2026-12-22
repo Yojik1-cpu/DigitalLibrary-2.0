@@ -163,7 +163,8 @@ test("server pages use integrated styles and role-aware application navigation",
     assert.match(readerCatalog.body, /data-order="relevance"/);
     assert.match(readerCatalog.body, /data-order="alphabetical"/);
     assert.match(readerCatalog.body, /href="#meaning"/);
-    assert.match(readerCatalog.body, /<h2>Расширенный поиск<\/h2>/);
+    assert.match(readerCatalog.body, /<input name="q" type="search"/);
+    assert.match(readerCatalog.body, /<details class="catalog-filter-panel"\s*>\s*<summary>Расширенный поиск<\/summary>/);
     assert.match(readerCatalog.body, /name="title"/);
     assert.match(readerCatalog.body, /name="author"/);
     assert.match(readerCatalog.body, /name="content"/);
