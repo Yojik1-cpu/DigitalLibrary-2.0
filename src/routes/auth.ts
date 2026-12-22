@@ -2,11 +2,14 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { renderTemplate } from "../views.js";
 import {
   createSessionToken,
   findUserById,
   findUserByLogin,
+  hashPassword,
   type Queryable,
+  type User,
   SESSION_MAX_AGE_SECONDS,
   verifyPassword,
   verifySessionToken,
@@ -81,13 +84,51 @@ export function registerAuthRoutes(
   app: FastifyInstance,
   options: AuthRouteOptions,
 ): void {
-  app.get("/login", async (_request, reply) => {
+  async function authPage(reply: FastifyReply, register: boolean) {
     const filename = path.resolve(
       path.dirname(fileURLToPath(import.meta.url)),
       "../../views/login.html",
     );
     reply.type("text/html; charset=utf-8");
-    return readFile(filename, "utf8");
+    return renderTemplate(await readFile(filename, "utf8"), {
+      title: register ? "Регистрация" : "Вход",
+      heading: register ? "Регистрация читателя" : "Вход в библиотеку",
+      action: register ? "/register" : "/login",
+      autocomplete: register ? "new-password" : "current-password",
+      submit: register ? "Зарегистрироваться" : "Войти в библиотеку",
+      prompt: register ? "Уже есть аккаунт?" : "Нет аккаунта?",
+      link: register ? "/login" : "/register",
+      linkText: register ? "Войти" : "Зарегистрироваться",
+    });
+  }
+
+  app.get("/login", (_request, reply) => authPage(reply, false));
+  app.get("/register", (_request, reply) => authPage(reply, true));
+
+  function signIn(request: FastifyRequest, reply: FastifyReply, user: User) {
+    const id = String(user.id);
+    setSessionCookie(request, reply, createSessionToken(id, options.sessionSecret));
+    return reply.send({ user: { id, login: user.login, role: user.role } });
+  }
+
+  app.post<{ Body: LoginBody }>("/register", async (request, reply) => {
+    const { login, password } = request.body ?? {};
+    if (typeof login !== "string" || !login.trim() || login.includes("\0") ||
+        typeof password !== "string" || !password.trim()) {
+      return reply.code(400).send({ error: "Введите логин и пароль." });
+    }
+    if (login.length > 64 || password.length > 256) {
+      return reply.code(400).send({ error: "Логин — до 64 символов, пароль — до 256." });
+    }
+    const { rows: [user] } = await options.database.query<User>(
+      `INSERT INTO users (login, password_hash, role) VALUES ($1, $2, 'reader')
+       ON CONFLICT (login) DO NOTHING RETURNING id, login, role`,
+      [login.trim(), await hashPassword(password)],
+    );
+    if (!user) {
+      return reply.code(409).send({ error: "Этот логин уже занят. Выберите другой." });
+    }
+    return signIn(request, reply.code(201), user);
   });
 
   app.post<{ Body: LoginBody }>("/login", async (request, reply) => {
@@ -101,14 +142,7 @@ export function registerAuthRoutes(
       return reply.code(401).send({ error: "Invalid credentials" });
     }
 
-    setSessionCookie(
-      request,
-      reply,
-      createSessionToken(String(user.id), options.sessionSecret),
-    );
-    return reply.send({
-      user: { id: String(user.id), login: user.login, role: user.role },
-    });
+    return signIn(request, reply, user);
   });
 
   app.get("/session", async (request, reply) => {

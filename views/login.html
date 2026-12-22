@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Вход · Digital Library</title>
+    <title>{{title}} · Digital Library</title>
     <link rel="stylesheet" href="/assets/library.css">
     <script src="/assets/library.js" defer></script>
   </head>
@@ -19,14 +19,15 @@
             <h1>Добро пожаловать в вашу цифровую библиотеку</h1>
           </div>
         </div>
-        <form class="login-form" method="post" action="/login" data-login-form>
-          <p class="eyebrow">Вход в библиотеку</p>
+        <form class="login-form" method="post" action="{{action}}" data-login-form>
+          <p class="eyebrow">{{heading}}</p>
           <label for="login">Логин</label>
           <input id="login" name="login" autocomplete="username" required>
           <label for="password">Пароль</label>
-          <input id="password" type="password" name="password" autocomplete="current-password" required>
+          <input id="password" type="password" name="password" autocomplete="{{autocomplete}}" required>
           <p class="form-error" role="alert" data-login-error hidden></p>
-          <button class="primary-button" type="submit">Войти в библиотеку</button>
+          <button class="primary-button" type="submit">{{submit}}</button>
+          <p class="auth-switch">{{prompt}} <a href="{{link}}">{{linkText}}</a></p>
         </form>
       </section>
     </main>

@@ -30,8 +30,8 @@ npm.cmd test
 Keep the two URLs distinct. Without `TEST_DATABASE_URL` the database checks
 can be skipped. The suite creates and drops its own databases.
 
-**First login.** A new database has no accounts and the UI has no registration
-page. Run this once against the local demo database. Save the two generated
+**First login.** Readers can use `/register` after the server starts.
+For a walkthrough with both roles, run this once against the local demo database. Save the two generated
 passwords privately. Repeating the command leaves existing accounts unchanged.
 
 ```powershell

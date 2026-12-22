@@ -2,6 +2,41 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { hashPassword, verifyPassword, type Queryable, type UserRow } from "../src/auth.js";
 import { buildApp } from "../src/app.js";
+import { migrate } from "../db/migrate.js";
+import { createTestDatabase } from "./database.js";
+
+test("registration creates a reader, signs them in and preserves existing credentials", {
+  skip: !process.env.TEST_DATABASE_URL && "TEST_DATABASE_URL is not set",
+}, async t => {
+  const db = await createTestDatabase();
+  const app = buildApp({ database: db.pool, sessionSecret: "registration-test" });
+  t.after(async () => { await app.close(); await db.close(); });
+  await migrate(db.pool);
+  const page = await app.inject("/register");
+  assert.match(page.body, /action="\/register"/);
+  assert.match(page.body, /autocomplete="new-password"/);
+  assert.match((await app.inject("/login")).body, /href="\/register"/);
+  const register = (login: string, password: string) => app.inject({
+    method: "POST", url: "/register", payload: { login, password, role: "librarian" },
+  });
+  for (const [login, password] of [[" ", "secret"], ["user", " "], ["a".repeat(65), "secret"], ["user", "a".repeat(257)]]) {
+    assert.equal((await register(login, password)).statusCode, 400);
+  }
+  const result = await register(" reader ", "secret");
+  assert.equal(result.statusCode, 201);
+  const { rows } = await db.pool.query("SELECT * FROM users");
+  assert.equal(rows.length, 1);
+  assert.equal(await verifyPassword("secret", rows[0].password_hash), true);
+  const expected = { user: { id: rows[0].id, login: "reader", role: "reader" } };
+  assert.deepEqual(result.json(), expected);
+  const cookie = cookieValue(result.headers["set-cookie"]).split(";")[0];
+  assert.deepEqual((await app.inject({ url: "/session", headers: { cookie } })).json(), expected);
+  const duplicate = await register("reader", "replacement");
+  assert.equal(duplicate.statusCode, 409);
+  assert.equal(duplicate.headers["set-cookie"], undefined);
+  const login = await app.inject({ method: "POST", url: "/login", payload: { login: "reader", password: "secret" } });
+  assert.equal(login.statusCode, 200);
+});
 
 function databaseFor(user: UserRow): Queryable {
   return {
