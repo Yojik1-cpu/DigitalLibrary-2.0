@@ -376,13 +376,13 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
     });
   }, [api, displayed, reading]);
 
-  const recordPage = useCallback((start: number, end: number) => {
+  const recordPage = useCallback((start: number, end: number, canonical: number) => {
     if (!displayed) return;
-    const position = { sectionId: displayed.section.id, offset: start };
+    const position = { sectionId: displayed.section.id, offset: canonical };
     const previous = session.current;
     if (lastDisplay.current === displayed) {
       // Reflow changes the page boundary, never the saved address or the burst counter.
-      if (previous && previous.visible.offset !== start) {
+      if (previous && previous.visible.offset !== canonical) {
         session.current = { ...previous, visible: position };
         setProgress(session.current);
       }
@@ -395,7 +395,9 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
     } else if (reason === "resume") {
       commit({ ...previous, visible: position });
     } else {
-      commit(acceptTurn(previous, position, reason, time, end));
+      // Preview containment uses the visual bounds; resuming uses the canonical text address.
+        const next = acceptTurn(previous, { ...position, offset: start }, reason, time, end);
+        commit({ ...next, visible: position });
     }
   }, [commit, displayed]);
 
@@ -576,7 +578,7 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
               catch { /* Current tab keeps its size. */ }
             }} preview={preview}
             onHide={() => { if (panel.open) updatePanel({ ...panel, open: false }); setQuiet(true); }}
-            pageHint={displayed.target.pageHint}
+            pageHint={displayed.target.pageHint} destination={displayed.target}
             onTurn={(offset, direction, page) => navigate(displayed.section.id, direction, offset, undefined, page)}
             onBoundary={direction => direction === "previous"
               ? navigate(displayed.section.previousSectionId, "previous", "end") : navigate(displayed.section.nextSectionId, "next")} />

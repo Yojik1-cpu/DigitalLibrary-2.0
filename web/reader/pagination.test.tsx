@@ -242,6 +242,35 @@ async function checkPagination() {
     "Selected ordinary-page word disappeared on reflow");
   assert(turns.length === turnsBefore, "Selected range reflow changed reading progress");
   selection.removeAllRanges();
+  // Ordinary page navigation includes a visual hint. Its start is captured once, not
+  // rounded to a different column on each leg of a series of font/viewport changes.
+  host.style.width = "480px";
+  let logical: { offset: number; hint?: number } = { offset: 0 };
+  let canonical = -1;
+  function paint() {
+    root.render(<ReaderViewport section={section} offset={logical.offset} pageHint={logical.hint}
+      destination={logical} content={content} onVisible={(_start, _end, address) => { canonical = address; }}
+      onTurn={(offset, _direction, hint) => { logical = { offset, hint }; paint(); }} />);
+  }
+  async function font(name: string) { press("Размер шрифта"); await settled(); press(name); await settled(); }
+  paint(); await settled(); await font("Обычный");
+  press("Вперёд"); await settled(); press("Вперёд"); await settled();
+  const baseline = label(), baseAddress = logical.offset;
+  for (let n = 0; n < 5; n++) {
+    await font("Крупный");
+    assert(canonical === baseAddress, "Font change replaced the text anchor with a column boundary");
+    host.style.width = "350px"; await settled();
+    host.style.width = "480px"; await settled();
+    await font("Обычный");
+    assert(canonical === baseAddress && label() === baseline, "Round trip drifted, cycle " + n);
+  }
+  press("Вперёд"); await settled();
+  assert(logical.offset > baseAddress && canonical === logical.offset, "Explicit next did not replace anchor");
+  const next = logical.offset;
+  await font("Крупный"); await font("Обычный");
+  assert(canonical === next, "Reflow revived a previous destination");
+  press("Назад"); await settled();
+  assert(logical.offset === baseAddress && label() === baseline, "Explicit previous did not restore the page");
   root.unmount();
   return results.join("; ");
 }

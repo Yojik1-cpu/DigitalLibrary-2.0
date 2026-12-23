@@ -9,6 +9,8 @@ type Props = {
   section: ReaderSection;
   offset: number;
   pageHint?: number;
+  // Changes only on a real reader destination, including two jumps to the same offset.
+  destination?: object;
   selection?: Pick<Passage, 'position' | 'endOffset'> & { match?: 'semantic' | 'lexical' };
   initialSize?: number;
   content: RefObject<HTMLElement | null>;
@@ -17,7 +19,7 @@ type Props = {
   onSizeChange?: (size: number) => void;
   preview?: ReactNode;
   onBoundary?: (direction: "previous" | "next") => void;
-  onVisible?: (start: number, end: number) => void;
+  onVisible?: (start: number, end: number, canonical: number) => void;
 };
 
 const styles = `
@@ -33,29 +35,29 @@ const styles = `
   }
 `;
 
-export function ReaderViewport({ section, offset, pageHint, selection, initialSize, content, onTurn, onBoundary, onVisible,
+export function ReaderViewport({ section, offset, pageHint, destination, selection, initialSize, content, onTurn, onBoundary, onVisible,
   onHide, onSizeChange, preview }: Props) {
   const viewport = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(initialSize ?? 1.15);
   const [layoutState, setLayout] = useState<{
     section: ReaderSection; pages: SectionPages | null; glyphs: ReturnType<typeof indexSection>;
-    inputOffset: number; inputHint?: number; textAnchor: number;
+    inputOffset: number; inputHint?: number; destination?: object; textAnchor: number;
   }>();
   const [line, setLine] = useState<{ top: number; height: number }>();
   const [unmapped, setUnmapped] = useState(false);
   const measured = layoutState?.section === section;
   const pages = measured ? layoutState.pages : null;
   const anchor = useRef(offset);
-  const desired = useRef({ section, offset, pageHint });
-  desired.current = { section, offset, pageHint };
+  const desired = useRef({ section, offset, pageHint, destination });
+  desired.current = { section, offset, pageHint, destination };
   const lastPage = useRef<{ section: ReaderSection; inputOffset: number; inputHint?: number;
-    start: number; end: number }>(undefined);
+    destination?: object; canonical: number; start: number; end: number }>(undefined);
   const beforeFont = useRef<number | undefined>(undefined);
-  const pinned = measured && layoutState.inputOffset === offset && layoutState.inputHint === pageHint
+  const pinned = measured && layoutState.inputOffset === offset && layoutState.inputHint === pageHint && layoutState.destination === destination
     ? layoutState.textAnchor : offset;
   function selectedOnPage(glyphs: ReturnType<typeof indexArticle>) {
     const old = lastPage.current, addr = desired.current;
-    if (!old || old.section !== addr.section || old.inputOffset !== addr.offset || old.inputHint !== addr.pageHint ||
+    if (!old || old.section !== addr.section || old.inputOffset !== addr.offset || old.inputHint !== addr.pageHint || old.destination !== addr.destination ||
         !content.current) return undefined;
     const mark = selectedGlyphRange(content.current, glyphs);
     return mark && mark.offset >= old.start && mark.offset < old.end ? mark.offset : undefined;
@@ -72,9 +74,18 @@ export function ReaderViewport({ section, offset, pageHint, selection, initialSi
       viewport.current.scrollLeft = pages.columns[page] * viewport.current.getBoundingClientRect().width;
     }
     const start = pages?.starts[page] ?? pinned, end = pages?.starts[page + 1] ?? section.plainText.length + 1;
-    lastPage.current = { section, inputOffset: offset, inputHint: pageHint, start, end };
-    onVisible?.(start, end);
-  }, [offset, pageHint, pinned, page, pages, section, measured, onVisible]);
+    const old = lastPage.current;
+    if (old && (old.section !== section || old.inputOffset !== offset || old.inputHint !== pageHint ||
+        old.destination !== destination)) {
+      // A real navigation supersedes a previous selection. A pure layout change never does.
+      beforeFont.current = undefined;
+      const selection = document.getSelection();
+      if (selection && !selection.isCollapsed && content.current?.contains(selection.anchorNode) &&
+          content.current.contains(selection.focusNode)) selection.removeAllRanges();
+    }
+    lastPage.current = { section, inputOffset: offset, inputHint: pageHint, destination, canonical: pinned, start, end };
+    onVisible?.(start, end, pinned);
+  }, [offset, pageHint, destination, pinned, page, pages, section, measured, onVisible, content]);
 
   useLayoutEffect(() => {
     const box = viewport.current!;
@@ -86,12 +97,13 @@ export function ReaderViewport({ section, offset, pageHint, selection, initialSi
     function layout() {
       frame = 0;
       const addr = desired.current, old = lastPage.current;
-      const same = old?.section === addr.section && old.inputOffset === addr.offset && old.inputHint === addr.pageHint;
-      // Preserve an actual selected word, an explicit bookmark/search address, or the visible column start.
+      const same = old?.section === addr.section && old.inputOffset === addr.offset && old.inputHint === addr.pageHint &&
+        old.destination === addr.destination;
+      // Column starts are geometry, not a reading address. Repeated reflows can round a
+      // column start backward every time. Keep one canonical text offset until navigation
+      // or a new, visible user selection; explicit addresses work by this same rule.
       const currentSelection = selectedOnPage(glyphs);
-      const textAnchor = same ? beforeFont.current ?? currentSelection ??
-        (addr.pageHint === undefined && addr.offset >= old!.start && addr.offset < old!.end
-          ? addr.offset : old!.start) : addr.offset;
+      const textAnchor = same ? beforeFont.current ?? currentSelection ?? old!.canonical : addr.offset;
       beforeFont.current = undefined;
       anchor.current = textAnchor;
       box.toggleAttribute("data-columns", true);
@@ -111,7 +123,7 @@ export function ReaderViewport({ section, offset, pageHint, selection, initialSi
         }
       }
       continuous = !next;
-      setLayout({ section, pages: next, glyphs, inputOffset: addr.offset, inputHint: addr.pageHint, textAnchor });
+      setLayout({ section, pages: next, glyphs, inputOffset: addr.offset, inputHint: addr.pageHint, destination: addr.destination, textAnchor });
     }
     function schedule() {
       if (active && !frame) frame = requestAnimationFrame(layout);
