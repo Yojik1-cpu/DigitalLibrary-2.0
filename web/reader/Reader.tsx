@@ -41,6 +41,12 @@ function dismissReturn(resume: Resume) {
   } catch { /* Reading can continue without tab storage. */ }
 }
 
+// These are local navigation / opening IDs, not authentication tokens.
+// randomUUID is secure-context-only; getRandomValues also works on a private HTTP origin.
+function readerEventId(): string {
+  return crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join("-");
+}
+
 const emptyPanel: Panel = { open: false, value: "", start: 0 };
 
 function describe(section: ReaderSection, offset: number) {
@@ -75,7 +81,7 @@ async function getJson<T>(url: string, signal: AbortSignal): Promise<T> {
 export function Reader({ bookId, title }: { bookId: string; title: string }) {
   const [entry] = useState(() => new URLSearchParams(location.search));
   const groupId = entry.get("groupId");
-  const query = groupId ? `?groupId=${encodeURIComponent(groupId)}` : "";
+  const query = groupId !== null ? `?groupId=${encodeURIComponent(groupId)}` : "";
   const api = `/api/books/${encodeURIComponent(bookId)}`;
   const [incoming, setIncoming] = useState<Incoming>();
   const [catalogOrigin, setCatalogOrigin] = useState<CatalogOrigin>();
@@ -140,12 +146,11 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
   useEffect(() => {
     const controller = new AbortController();
     const check = () => {
-      const request = activeRequest.current;
       if (!visible.current) return;
       void cache.check(controller.signal).then(book => {
         if (!controller.signal.aborted) setAvailability(book.searchAvailability);
       }).catch(cause => {
-        if (!controller.signal.aborted && request === activeRequest.current && cause instanceof BookUnavailable) unavailable();
+        if (!controller.signal.aborted && cause instanceof BookUnavailable) unavailable();
       });
     };
     const hide = (event: PageTransitionEvent) => {
@@ -169,10 +174,12 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
     window.addEventListener("pagehide", hide);
     window.addEventListener("pageshow", restore);
     window.addEventListener("focus", check);
+    window.addEventListener("online", check);
     return () => {
       window.removeEventListener("pagehide", hide);
       window.removeEventListener("pageshow", restore);
       window.removeEventListener("focus", check);
+      window.removeEventListener("online", check);
       controller.abort();
       visible.current = null;
       cache.clear();
@@ -347,7 +354,7 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
 
   useEffect(() => {
     if (!displayed || !reading || opening.current) return;
-    openId.current ||= crypto.randomUUID();
+    openId.current ||= readerEventId();
     const headers = { "Content-Type": "application/json", "X-CSRF-Token": reading.csrfToken };
     opening.current = fetch(`${api}/open`, {
       method: "POST", headers, body: JSON.stringify({ openId: openId.current }),
@@ -396,7 +403,9 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
     setHint(null);
     if (!origin) return;
     let active = true;
-    void cache.section(origin.sectionId).then(source => {
+    const current = visible.current;
+    const sourceSection = current?.id === origin.sectionId ? Promise.resolve(current) : cache.section(origin.sectionId);
+    void sourceSection.then(source => {
       if (active) setHint(describe(source, origin.offset));
     }).catch(() => {});
     return () => { active = false; };
@@ -416,7 +425,7 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
     if (event.defaultPrevented || event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const current = session.current;
     if (!current || !displayed) return;
-    const token = crypto.randomUUID();
+    const token = readerEventId();
     const position = selected && displayed.target.hit === selected ? selected.position : current.visible;
     const snapshot: Resume = {
       token, readerId: readerId.current, bookId, groupId, position, panel, incoming,
@@ -466,11 +475,24 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
   }
 
   function navigate(sectionId: string | null, reason: Turn, offset: Destination["offset"] = 0, hit?: PassageHit, pageHint?: number) {
-    if (!sectionId) return;
+    if (!sectionId || checking) return;
     activeRequest.current?.abort();
+    const destination = { sectionId, offset, reason, time: performance.now(), hit, pageHint };
+    const current = visible.current;
+    // A viewport turn only repositions text already in this document. Never
+    // use prefetched chapters, search hits or another reading context here.
+    if (!hit && pageHint !== undefined && current?.id === sectionId &&
+        typeof offset === "number" && offset >= 0 && offset <= current.plainText.length) {
+      setTarget(null);
+      failedTarget.current = null;
+      setError("");
+      setLoading(false);
+      setDisplayed({ section: current, offset, target: destination });
+      return;
+    }
     setLoading(true);
     if (hit) setVerified(undefined);
-    setTarget({ sectionId, offset, reason, time: performance.now(), hit, pageHint });
+    setTarget(destination);
   }
 
   function retry() {
@@ -487,7 +509,7 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
   }
 
   const backLabel = catalogOrigin ? "Назад в каталог" : "К карточке книги";
-  const backHref = catalogOrigin ? catalogOrigin.url + "#return-" + catalogOrigin.token : "/books/" + bookId;
+  const backHref = catalogOrigin ? catalogOrigin.url + "#return-" + catalogOrigin.token : "/books/" + bookId + query;
   const preview = progress?.preview && <div role="group" data-preview aria-label="Место чтения">
     {origin && <span className="place-return">
       <button type="button" aria-describedby="place-hint" aria-label="Вернуться к месту чтения" disabled={loading}

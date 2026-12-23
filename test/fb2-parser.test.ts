@@ -106,16 +106,19 @@ test("keeps local images and inline emphasis, excludes remote and executable con
   assert.equal(parsed(Buffer.from(scoped)).sections[0].images.length, 1);
 });
 
-test("keeps WebP images mislabeled as JPEG without accepting other mismatches", () => {
+test("keeps archived WebP with legacy JPEG/PNG labels without accepting other mismatches", () => {
   const webp = Buffer.from("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA", "base64");
   function withImage(data: Buffer, mime = "image/jpeg") {
     return Buffer.from(xml.replace("image/png", mime).replace(/iVBOR\S+/, data.toString("base64")));
   }
-  const section = parsed(withImage(webp)).sections[0];
-  assert.equal(section.images[0].mediaType, "image/webp");
-  assert.deepEqual(section.images[0].content, webp);
-  assert.match(section.safeHtml, /src="images\/image-1\.webp"/);
-  assert.equal(parseFb2(withImage(webp, "image/png")).ok, false);
+  for (const mime of ["image/jpeg", "image/jpg", "image/png"]) {
+    const section = parsed(withImage(webp, mime)).sections[0];
+    assert.equal(section.images[0].mediaType, "image/webp");
+    assert.deepEqual(section.images[0].content, webp);
+    assert.match(section.safeHtml, /src="images\/image-1\.webp"/);
+  }
+  assert.equal(parseFb2(withImage(webp, "image/gif")).ok, false);
+  assert.equal(parseFb2(withImage(webp, "application/octet-stream")).ok, false);
   const wrongLength = Buffer.from(webp);
   wrongLength.writeUInt32LE(webp.length, 4);
   assert.equal(parseFb2(withImage(wrongLength)).ok, false);

@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { Queryable, Role } from "../auth.js";
-import { isHttpError, requireUser } from "../http/access.js";
+import { isHttpError, readerAccess, requireUser } from "../http/access.js";
 import { renderApplicationPage } from "../page.js";
 import { escapeHtml } from "../views.js";
 
@@ -78,12 +78,18 @@ function tagsMarkup(tags: readonly string[] | null): string {
   return `<ul class="tags">${visible.map((tag) => `<li>${escapeHtml(tag)}</li>`).join("")}</ul>`;
 }
 
-function contentsMarkup(bookId: string, entries: readonly TocRow[]): string {
+function readerUrl(bookId: string, groupId?: string, params: Record<string, string> = {}): string {
+  const query = new URLSearchParams(params);
+  if (groupId !== undefined) query.set("groupId", groupId);
+  return `/reader/${encodeURIComponent(bookId)}${query.size ? "?" + query : ""}`;
+}
+
+function contentsMarkup(bookId: string, entries: readonly TocRow[], groupId?: string): string {
   if (entries.length === 0) {
     return "";
   }
   const items = entries.map((entry) => {
-    const url = `/reader/${encodeURIComponent(bookId)}?sectionId=${encodeURIComponent(entry.section_id)}&offset=${entry.text_offset}`;
+    const url = readerUrl(bookId, groupId, { sectionId: entry.section_id, offset: String(entry.text_offset) });
     return `<li data-section-id="${escapeHtml(entry.section_id)}" data-depth="${entry.depth}" style="margin-inline-start:${entry.depth}em"><a href="${escapeHtml(url)}">${escapeHtml(entry.title)}</a></li>`;
   });
   return `<section class="contents"><h2>Содержание</h2><ol>${items.join("")}</ol></section>`;
@@ -97,6 +103,7 @@ function cardMarkup(
   groupCreated: boolean,
   groupUpdated: boolean,
   dialog: boolean,
+  groupId?: string,
 ): string {
   const coverVariant = coverStyle(book);
   const year = book.year === null ? "" : `<p class="year">${escapeHtml(String(book.year))}</p>`;
@@ -117,9 +124,9 @@ function cardMarkup(
       ? `<p class="form-success" role="status">Список групп обновлён.</p>`
       : "";
   const actions = `<div class="book-card-actions">
-      ${dialog ? "" : '<a class="text-button book-back" href="/">Вернуться в каталог</a>'}
-      <a class="text-button" href="/reader/${escapeHtml(book.id)}">Читать с начала</a>
-      ${role === "reader" ? `<a class="text-button" href="/reader/${escapeHtml(book.id)}?entry=continue">Продолжить чтение</a>` : ""}
+      ${dialog ? "" : groupId ? `<a class="text-button book-back" href="/my-groups/${escapeHtml(groupId)}">Вернуться в группу</a>` : '<a class="text-button book-back" href="/">Вернуться в каталог</a>'}
+      <a class="text-button" href="${escapeHtml(readerUrl(book.id, groupId))}">Читать с начала</a>
+      ${role === "reader" ? `<a class="text-button" href="${escapeHtml(readerUrl(book.id, groupId, { entry: "continue" }))}">Продолжить чтение</a>` : ""}
       ${groupButton}
       ${role === "reader" ? `<a class="text-button" href="/books/${escapeHtml(book.id)}/bookmarks">Закладки книги</a>` : ""}
     </div>`;
@@ -140,7 +147,7 @@ function cardMarkup(
         ${dialog ? actions : ""}
       </div>
     </div>
-    ${contentsMarkup(book.id, contents)}
+    ${contentsMarkup(book.id, contents, groupId)}
   </article>`;
 }
 
@@ -154,11 +161,12 @@ export function registerBookCardRoutes(
 ): void {
   app.get<{
     Params: { bookId: string };
-    Querystring: { view?: string; updated?: string; groupCreated?: string; groupUpdated?: string };
+    Querystring: { view?: string; updated?: string; groupCreated?: string; groupUpdated?: string; groupId?: string };
   }>("/books/:bookId", async (request, reply) => {
-    const access = await requireUser(request, options);
+    const { groupId } = request.query;
+    const access = groupId === undefined ? await requireUser(request, options) : await readerAccess(request, options);
     if (isHttpError(access)) {
-      return reply.redirect("/login");
+      return access.status === 401 ? reply.redirect("/login") : notFound(reply);
     }
 
     const { bookId } = request.params;
@@ -193,6 +201,7 @@ export function registerBookCardRoutes(
       request.query.groupCreated === "1" && access.user.role === "reader",
       request.query.groupUpdated === "1" && access.user.role === "reader",
       dialog,
+      groupId,
     );
     reply.type("text/html; charset=utf-8").header("Cache-Control", "private, no-store");
     const detail = `${card}${access.user.role === "reader" ? '<dialog class="group-picker-dialog" id="group-picker-dialog" aria-label="Добавить книгу в группу"><div data-group-picker-content role="status">Загрузка списка групп…</div></dialog>' : ""}`;

@@ -53,7 +53,11 @@ export class EmbeddingQueue {
   private retiring?: Promise<void>;
   private closing?: Promise<void>;
 
-  constructor({ maxQueued = 16, timeoutMs = 3_000, adapterUrl, ollama,
+  // A local Ollama model may need several seconds to load after its idle eviction.
+  // The deadline still includes queue wait and worker startup. Keep explicit limits,
+  // bounded slots and single-attempt semantics; do not extend the HTTP provider's budget.
+  constructor({ maxQueued = 16, adapterUrl, ollama,
+    timeoutMs = ollama ? Math.min(15_000, ollama.timeoutMs) : 3_000,
     batchTimeoutMs = timeoutMs, maxInteractive = 8 }: QueueOptions = {}) {
     if (!Number.isSafeInteger(maxQueued) || maxQueued < 0 ||
       !Number.isSafeInteger(maxInteractive) || maxInteractive < 1 ||

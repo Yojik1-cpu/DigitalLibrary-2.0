@@ -141,7 +141,6 @@ export async function getBookIndexState(pool: Queryable, bookId: string) {
     hasText: rows[0]?.hasText ?? false };
 }
 
-type FastSet = CatalogSet;
 export type RankedBook = CatalogBook & { distance: number };
 
 // Migration 011 checks dimensions on write. Guard <=> with the stored size
@@ -151,53 +150,134 @@ const eligibleText = `SELECT f.book_id,f.section_id,f.start_offset,f.end_offset,
   WHERE j.status='ready' AND j.profile=$4 AND j.dimensions=$5 AND f.profile=$4 AND f.dimensions=$5
     AND f.embedding IS NOT NULL`;
 
+// Ranking scores are computed once. Walk thresholds over the retained real candidates,
+// never by issuing another embedding request or searching the corpus again.
+export function adaptiveCatalog<T extends { distance: number; established: boolean }>(
+  ranked: T[], initial: number, floor: number, step: number, minimum: number, limit: number,
+): T[] {
+  const valid = ranked.filter(x => Number.isFinite(x.distance));
+  const result = valid.filter(x => x.established).slice(0, limit);
+  const target = Math.min(minimum, limit, valid.length);
+  if (result.length >= target) return result;
+  const rest = valid.filter(x => !x.established).sort((a,b) => a.distance - b.distance);
+  // Keep the successful threshold band (up to two short shelves), instead of padding every query to exactly five.
+  const bandLimit = Math.min(limit, Math.max(minimum, 10));
+  let i = 0;
+  let cutoff = Math.min(initial, floor);
+  for (;;) {
+    while (i < rest.length && result.length < bandLimit && rest[i].distance <= cutoff) result.push(rest[i++]);
+    if (result.length >= target) return result;
+    if (cutoff >= floor) break;
+    cutoff = Math.min(floor, cutoff + step);
+  }
+  // With very weak evidence the user still wants the nearest real books, not a
+  // fabricated hit or an empty shelf. Never cross eligibility/profile boundaries.
+  return result.concat(rest.slice(i, i + target - result.length));
+}
+
+// Reserve the front of a weak, already selected shelf for corroborated plot evidence.
+// Never move a book across the top ten, displace an established match, or change the
+// candidate count. The other slots still represent single, potentially decisive scenes.
+export function orderPlotFront<T extends { established: boolean; corroborated: number }>(items: T[]): T[] {
+  const head = items.slice(0,10);
+  const strong = head.filter(x => x.established);
+  const weak = head.filter(x => !x.established);
+  const front = weak.slice().sort((a,b) => a.corroborated - b.corroborated).slice(0,Math.max(0,3-strong.length));
+  const chosen = new Set(front);
+  return [...strong,...front,...weak.filter(x => !chosen.has(x)),...items.slice(10)];
+}
+
 export async function selectNearestBooks(
-  database: Queryable, vector: readonly number[], profile: SearchProfile, limit: number, query: string, fast?: FastSet, scope?: FastSet,
+  database: Queryable, vector: readonly number[], profile: SearchProfile, limit: number, query: string, scope?: CatalogSet,
 ) {
-  const exclude = fast ? fast.sql.replace(/\$(\d+)/g, (_, n) => "$" + (Number(n) + 8)) : "SELECT NULL::bigint AS id WHERE false";
-  const offset = 8 + (fast?.values.length ?? 0);
+  // The lexical and semantic shelves are ranked independently. Metadata filters still constrain eligibility.
+  const offset = 9;
   const scopeSql = scope?.sql.replace(/\$(\d+)/g, (_, n) => "$" + (Number(n) + offset));
-  const scopeCte = scopeSql ? `, scope AS MATERIALIZED (${scopeSql})` : "";
+  const scopeCte = scopeSql ? `scope AS MATERIALIZED (${scopeSql}), ` : "";
   const filter = scope ? " AND EXISTS (SELECT 1 FROM scope WHERE scope.id=f.book_id)" : "";
   const metadata = scope ? "" : `UNION ALL SELECT book_id,NULL,NULL,NULL,embedding,dimensions FROM book_search_index
        WHERE kind='metadata' AND status='ready' AND profile=$4 AND dimensions=$5
          AND embedding IS NOT NULL`;
   const { maxDistance, singleDistance, minChars } = profile.catalog ??
     { maxDistance:profile.maxDistance, singleDistance:profile.maxDistance, minChars:0 };
-  const { rows } = await database.query<RankedBook>(
-    `WITH fast AS MATERIALIZED (${exclude})${scopeCte}, eligible AS (
+  const maxBooks = Math.min(limit, profile.candidates);
+  if (maxBooks <= 0) return [];
+  const fallback = profile.catalogFallback ?? { minimum: 5, floorDistance: 0.6, step: 0.05 };
+  const words = catalogTokens(query);
+  // A clue describing a story should be supported by more than one accidental line.
+  // Treat distant parts of a long single-section edition like separate chapters.
+  // An excerpt crossing a 12,000-character boundary is eligible as the nearest
+  // passage, but never corroboration on both sides of that boundary.
+  // A short story may have a single decisive scene: only blend in corroborating
+  // evidence as the covered text grows. A strong synopsis remains independently eligible; lookup-by-name keeps
+  // its calibrated nearest-passage behavior. Only compact scalar distances are aggregated.
+  const signals = !profile.catalog || words.length < 3 ? `per_book AS (
+       SELECT book_id,min(d) AS nearest,min(d) AS distance,min(d) AS corroborated,
+         count(section_id) FILTER (WHERE d<=$2) AS support
+       FROM distances WHERE d<'Infinity'::float8 GROUP BY book_id
+     )` : `section_best AS (
+       SELECT book_id,section_id,start_offset/12000 AS block,min(d) AS d,
+         LEAST(max(end_offset),(start_offset/12000+1)::bigint*12000)-min(start_offset) AS covered,
+         min(d) FILTER (WHERE start_offset/12000=(end_offset-1)/12000) AS evidence_d,
+         count(section_id) FILTER (WHERE d<=$2) AS support
+       FROM distances WHERE d<'Infinity'::float8 GROUP BY book_id,section_id,start_offset/12000
+     ), signals AS (
+       SELECT book_id,min(d) AS nearest,sum(covered) AS covered,min(d) FILTER (WHERE section_id IS NULL) AS metadata,
+         min(d) FILTER (WHERE section_id IS NOT NULL) AS best_text,
+         (array_agg(evidence_d ORDER BY evidence_d) FILTER (WHERE evidence_d IS NOT NULL))[1:5] AS text_hits,
+         sum(support) AS support
+       FROM section_best GROUP BY book_id
+     ), parts AS (
+       SELECT *,COALESCE((SELECT avg(v) FROM unnest(text_hits) AS v) - best_text,0)
+         * GREATEST(cardinality(text_hits)-1,0) * 0.15 AS penalty
+       FROM signals
+     ), per_book AS (
+       SELECT book_id,nearest,support,
+         LEAST(metadata,best_text+penalty) AS corroborated,
+         LEAST(metadata,best_text+penalty*GREATEST(0,LEAST(1,(covered-60000)/60000.0))) AS distance
+       FROM parts
+     )`;
+  type Score = RankedBook & { established: boolean; corroborated: number };
+  const { rows } = await database.query<Score>(
+    `WITH ${scopeCte}eligible AS (
        ${eligibleText} AND f.end_offset - f.start_offset >= $7${filter}
        ${metadata}
      ), distances AS MATERIALIZED (
        SELECT e.book_id,e.section_id,e.start_offset,e.end_offset,
          CASE WHEN e.dimensions=$5 THEN e.embedding <=> $1::vector END AS d FROM eligible e
-       WHERE NOT EXISTS (SELECT 1 FROM fast WHERE fast.id=e.book_id)
-     ), scored AS MATERIALIZED (
-       SELECT * FROM distances WHERE d<=$2
-     ), best AS (
-       SELECT book_id,min(d) AS distance FROM scored GROUP BY book_id
-       -- A short name needs a strong match before weaker translations can join it.
-       HAVING min(d)<=$8 OR (count(section_id)>=3 AND
-         (cardinality($6::text[])>3 OR EXISTS (SELECT 1 FROM scored WHERE d<=$8)))
-       ORDER BY distance,book_id LIMIT $3
+     ), ${signals}, evidence AS (
+       SELECT *,bool_or(distance<=$8) OVER () AS any_strong FROM per_book
+     ), rawbest AS MATERIALIZED (
+       SELECT book_id,nearest,distance,corroborated,(distance<=$2 AND (distance<=$8 OR
+         (support>=3 AND (cardinality($6::text[])>3 OR any_strong)))) AS established
+       FROM evidence ORDER BY established DESC,distance,book_id LIMIT $3
+     ), best AS MATERIALIZED (
+       SELECT * FROM rawbest WHERE established
+       UNION ALL (SELECT * FROM rawbest WHERE NOT established ORDER BY distance,book_id LIMIT $9)
+     ), passages AS (
+       SELECT DISTINCT ON (d.book_id) d.book_id,d.section_id,d.start_offset,d.end_offset,d.d
+       FROM distances d JOIN best ON best.book_id=d.book_id
+       WHERE d.section_id IS NOT NULL AND d.d<'Infinity'::float8 AND
+         (d.d<=$2 OR (NOT best.established AND d.d=best.nearest))
+       ORDER BY d.book_id,d.d,d.section_id,d.start_offset
      )
-     SELECT b.id,b.title,b.author,b.year,best.distance,
+     SELECT b.id,b.title,b.author,b.year,best.distance,best.established,best.corroborated,
        CASE WHEN s.id IS NOT NULL THEN json_build_object(
          'position',json_build_object('sectionId',s.id::text,'offset',p.start_offset),
          'endOffset',p.end_offset,'version',encode(sha256(convert_to(s.plain_text,'UTF8')),'hex')) END AS passage
      FROM best JOIN books b ON b.id=best.book_id
-     LEFT JOIN LATERAL (
-       SELECT section_id,start_offset,end_offset FROM scored
-       WHERE book_id=b.id AND section_id IS NOT NULL
-       ORDER BY d,section_id,start_offset LIMIT 1
-     ) p ON true LEFT JOIN sections s ON s.id=p.section_id AND s.book_id=b.id
-     ORDER BY ${scope ? "best.distance" : `best.distance - CASE WHEN EXISTS (
+     LEFT JOIN passages p ON p.book_id=b.id LEFT JOIN sections s ON s.id=p.section_id AND s.book_id=b.id
+     ORDER BY best.established DESC,${scope ? "best.distance" : `best.distance - CASE WHEN best.established AND EXISTS (
        SELECT 1 FROM catalog_terms WHERE book_id=b.id AND field='author' AND token=ANY($6::text[])
      ) THEN 0.015 ELSE 0 END`},b.id`,
-    [JSON.stringify(vector), maxDistance, Math.min(limit, profile.candidates), profile.id, profile.dimensions,
-      catalogTokens(query), minChars, singleDistance, ...(fast?.values ?? []), ...(scope?.values ?? [])],
+    [JSON.stringify(vector), maxDistance, maxBooks, profile.id, profile.dimensions,
+      words, minChars, singleDistance, Math.max(10, fallback.minimum), ...(scope?.values ?? [])],
   );
-  return rows.map(({ passage, ...book }) => passage ? { ...book, passage } : book) as RankedBook[];
+  const selected = adaptiveCatalog(rows, singleDistance, Math.max(singleDistance, fallback.floorDistance), fallback.step,
+    fallback.minimum, maxBooks);
+  const ordered = profile.catalog && words.length >= 3 ? orderPlotFront(selected) : selected;
+  return ordered.map(({ established, corroborated, passage, ...book }) =>
+      passage ? { ...book, passage } : book) as RankedBook[];
 }
 
 export async function selectNearest(

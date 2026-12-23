@@ -33,8 +33,17 @@ test("two isolated fake runs agree on IDs, calls, positions and scores", {
     assert.ok(report.cases.some(row => row.overlap.length));
     for (const row of report.cases) {
       assert.equal(row.calls,1);
-      assert.equal(row.falsePositive,0);
-      if (row.expected.length) assert.equal(row.hit5,1,row.id);
+      if (row.expected.length) {
+        assert.equal(row.falsePositive,0,row.id);
+        assert.equal(row.hit5,1,row.id);
+      } else {
+        // A nonblank clue with no labeled match still shows five nearest books.
+        // Keep the evaluator honest: fallback is not evidence of a true positive.
+        assert.equal(row.fastIds.length,0,row.id);
+        assert.equal(new Set(row.actual).size,5,row.id);
+        assert.equal(row.hit5,0,row.id);
+        assert.equal(row.falsePositive,1,row.id);
+      }
       if (row.place) assert.equal(row.placeHit,true,row.id);
     }
     return report.cases.map(({ fastMs, semanticMs, ...result }) => result);

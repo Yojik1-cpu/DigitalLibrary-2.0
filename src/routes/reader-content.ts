@@ -1,3 +1,4 @@
+import { gzipText } from "../http/gzip-text.js";
 import { textAvailability, type SearchDependencies } from "../search/semantic.js";
 import type { FastifyInstance } from "fastify";
 import type { ReaderBook, ReaderSection } from "../contracts/book.js";
@@ -30,6 +31,7 @@ export function registerReaderContentRoutes(app: FastifyInstance, options: AuthR
 
   app.get<{ Params: Params & { sectionId: string }; Querystring: Context & { version?: string } }>(
     "/api/books/:bookId/sections/:sectionId",
+    { onSend: gzipText },
     async (request, reply) => {
       const access = await readerAccess(request, options);
       if (isHttpError(access)) return deny(reply, access);

@@ -1,4 +1,4 @@
-import { lexicalSet, structuredSet, structuredCatalogPage, type CatalogCriteria } from "../search/catalog.js";
+import { structuredSet, structuredCatalogPage, type CatalogCriteria } from "../search/catalog.js";
 import { findBooks } from "../search/semantic.js";
 import { revisionOf, scopeFor, type SearchService } from "../search/search-results.js";
 import type { ResultMeta } from "../contracts/search.js";
@@ -194,7 +194,6 @@ export function registerCatalogRoutes(
     let key = resultId;
     if (!key) {
       const { items, ...meta } = await findBooks(search, criteria?.content ?? q ?? "", search.profile?.candidates ?? 0,
-        criteria ? structuredSet(criteria) : await lexicalSet(database, q ?? ""),
         criteria ? structuredSet(criteria, false) : undefined);
       if (revision !== await revisionOf(search)) return stale();
       if (meta.status === "indexing" || meta.status === "unavailable") {

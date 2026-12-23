@@ -51,15 +51,18 @@ test("catalog and passage results are scoped, revision checked and reused withou
   const start = base + "&branch=semantic&revision=" + fast.revision;
   const first = (await get(start)).json();
   assert.equal(first.status,"found");
-  assert.equal(first.total,2);
-  assert.equal(first.items[0].id,"101");
+  assert.equal(first.total,3);
+  assert.equal(first.items[0].id,"100", "ordinary catalogue hits can also rank on the semantic shelf");
   assert.ok(first.items[0].passage);
   assert.ok(!JSON.stringify(first).includes("embedding"));
   assert.ok(first.resultId);
   const cached = base + "&branch=semantic&resultId=" + first.resultId;
   const second = (await get(cached + "&page=2")).json();
-  assert.equal(second.items[0].id,"102");
-  assert.ok(!second.items[0].passage);
+  assert.equal(second.items[0].id,"101");
+  assert.ok(second.items[0].passage);
+  const third = (await get(cached + "&page=3")).json();
+  assert.equal(third.items[0].id,"102");
+  assert.ok(!third.items[0].passage);
   assert.equal((await get(cached + "&sort=alphabetical")).json().items[0].id, "102");
   const link = "/api/books/101/search?branch=semantic&source=catalog&resultId=" + first.resultId;
   const opened = (await get(link)).json();
@@ -190,7 +193,7 @@ test("background indexing preserves catalog revisions and already ranked pages",
   assert.equal((await get(base)).json().revision, revision);
   const cached = await get(base + "&branch=semantic&page=2&resultId=" + first.resultId);
   assert.equal(cached.statusCode, 200);
-  assert.equal(cached.json().items[0].id, "102");
+  assert.equal(cached.json().items[0].id, "101");
   assert.equal(calls.length, 1);
 });
 

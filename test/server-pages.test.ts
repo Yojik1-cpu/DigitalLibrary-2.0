@@ -282,7 +282,7 @@ test("server pages use integrated styles and role-aware application navigation",
     const librarianCatalog = await librarianApp.inject({
       method: "GET",
       url: "/",
-      headers: { cookie: cookieFor() },
+      headers: { cookie: `dl_session=${librarianToken}` },
     });
     assert.equal(librarianCatalog.statusCode, 200);
     const modal = await librarianApp.inject({ url: "/books/7?view=dialog", headers: { cookie: cookieFor() } });

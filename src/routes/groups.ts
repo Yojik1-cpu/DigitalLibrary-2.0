@@ -206,7 +206,7 @@ function bookListMarkup(
   return `<ul class="group-book-list">${books
     .map((book) => {
       const variant = Number.parseInt(book.id, 10) % 6;
-      return `<li><a class="book-cover cover-${variant}" href="/books/${escapeHtml(book.id)}"><span>${escapeHtml(book.title)}</span></a><div><a class="book-title" href="/books/${escapeHtml(book.id)}">${escapeHtml(book.title)}</a>${book.author ? `<p class="book-meta">${escapeHtml(book.author)}</p>` : ""}<form method="post" action="/my-groups/${escapeHtml(groupId)}/books/${escapeHtml(book.id)}/remove"><input type="hidden" name="_csrf" value="${escapeHtml(csrfToken)}"><button class="group-book-remove" type="submit">Убрать из группы</button></form></div></li>`;
+      return `<li><a class="book-cover cover-${variant}" href="/books/${escapeHtml(book.id)}?groupId=${escapeHtml(groupId)}"><span>${escapeHtml(book.title)}</span></a><div><a class="book-title" href="/books/${escapeHtml(book.id)}?groupId=${escapeHtml(groupId)}">${escapeHtml(book.title)}</a>${book.author ? `<p class="book-meta">${escapeHtml(book.author)}</p>` : ""}<form method="post" action="/my-groups/${escapeHtml(groupId)}/books/${escapeHtml(book.id)}/remove"><input type="hidden" name="_csrf" value="${escapeHtml(csrfToken)}"><button class="group-book-remove" type="submit">Убрать из группы</button></form></div></li>`;
     })
     .join("")}</ul>`;
 }

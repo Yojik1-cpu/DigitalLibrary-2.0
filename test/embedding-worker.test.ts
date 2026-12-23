@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { buildApp } from "../src/app.js";
 import { createSessionToken } from "../src/auth.js";
 import { EmbeddingQueue } from "../src/embedding/queue.js";
@@ -128,4 +130,33 @@ test("sustained interactive traffic leaves a turn for each waiting batch", async
     await Promise.all([...batches, ...readers]);
     assert.deepEqual(order.filter((_, i) => i % 4 === 0), ["b0","b1","b2","b3","b4","b5"]);
   } finally { await q.close(); }
+});
+
+
+test("a cold Ollama request can exceed three seconds without an empty result or duplicate requests", async () => {
+  let requests = 0;
+  const server = createServer((request, response) => {
+    request.resume();
+    const cold = ++requests === 1;
+    setTimeout(() => {
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ model: "local-test", embeddings: [[1, 0]] }));
+    }, cold ? 3_300 : 0);
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  const queue = new EmbeddingQueue({ maxQueued: 0, ollama: {
+    url: `http://127.0.0.1:${port}`, model: "local-test", dimensions: 2, timeoutMs: 8_000,
+  } });
+  try {
+    const cold = queue.embed("cold");
+    assert.deepEqual(await queue.embed("no waiting slot"), { status: "overloaded" });
+    assert.deepEqual(await cold, { status: "ready", vector: [1, 0] });
+    assert.deepEqual(await queue.embed("warm"), { status: "ready", vector: [1, 0] });
+    assert.equal(requests, 2, "one request per accepted query; never retry implicitly");
+  } finally {
+    await queue.close();
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
 });

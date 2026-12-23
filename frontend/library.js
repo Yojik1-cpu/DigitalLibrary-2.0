@@ -539,7 +539,8 @@ if (catalog) {
   }
   void initialize();
   function remember(destination, bookId) {
-    const token = crypto.randomUUID();
+    // This tab-local navigation ID must also work on private HTTP origins.
+    const token = crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join("-");
     try {
       sessionStorage.setItem("dl.reader.catalog", JSON.stringify({
         token, readerId, bookId, url: address(), y: scrollY, resultId,

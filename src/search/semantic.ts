@@ -76,9 +76,9 @@ function catalogInput(query: string, instruction: string) {
   return `Instruct: ${instruction}\nQuery:${normalized}`;
 }
 
-export function findBooks(deps: SearchDependencies, query: string, limit: number, fast: CatalogSet, scope?: CatalogSet) {
+export function findBooks(deps: SearchDependencies, query: string, limit: number, scope?: CatalogSet) {
   return search<RankedBook>(deps, query, null, (vector, profile) =>
-    selectNearestBooks(deps.database, vector, profile, limit, query, fast, scope), scope);
+    selectNearestBooks(deps.database, vector, profile, limit, query, scope), scope);
 }
 
 export function findSimilar(deps: SearchDependencies, bookId: string, query: string, limit: number) {
