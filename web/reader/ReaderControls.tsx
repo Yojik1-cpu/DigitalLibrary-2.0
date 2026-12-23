@@ -10,6 +10,7 @@ type Props = {
   onJump: (page: number) => void;
   size: number;
   onSize: (size: number) => void;
+  beforeSize?: () => void;
   onHide?: () => void;
   preview?: ReactNode;
 };
@@ -66,7 +67,7 @@ function PageNumber({ page, count, onJump }: Pick<Props, "page" | "count" | "onJ
 
 const sizes = [["Мелкий", 1], ["Обычный", 1.15], ["Крупный", 1.5]] as const;
 
-function FontSize({ size, onSize }: Pick<Props, "size" | "onSize">) {
+function FontSize({ size, onSize, beforeSize }: Pick<Props, "size" | "onSize" | "beforeSize">) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   function close() {
@@ -76,7 +77,7 @@ function FontSize({ size, onSize }: Pick<Props, "size" | "onSize">) {
   return <div className="reader-font" onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
   }} onKeyDown={event => { if (event.key === "Escape") close(); }}>
-    <button type="button" ref={button} aria-label="Размер шрифта" title="Размер шрифта"
+    <button type="button" ref={button} onPointerDown={beforeSize} aria-label="Размер шрифта" title="Размер шрифта"
       aria-expanded={open} onClick={() => setOpen(!open)}>Aa</button>
     {open && <div className="reader-popover" role="group" aria-label="Размер шрифта">
       {sizes.map(([label, value]) => <button key={label} type="button" aria-label={label} aria-pressed={value === size}
@@ -107,7 +108,7 @@ function usePageKeys(onStep: Props["onStep"]) {
   }, [onStep]);
 }
 
-export function ReaderControls({ page, count, previous, next, onStep, onJump, size, onSize, onHide, preview }: Props) {
+export function ReaderControls({ page, count, previous, next, onStep, onJump, size, onSize, beforeSize, onHide, preview }: Props) {
   const [draft, setDraft] = useState<number>();
   const shown = Math.min(draft ?? page, count);
   usePageKeys(onStep);
@@ -136,7 +137,7 @@ export function ReaderControls({ page, count, previous, next, onStep, onJump, si
       <Arrow label="Вперёд" disabled={!next} turn={() => onStep("next")} />
       {!!count && <Arrow label="В конец раздела" disabled={page === count} turn={() => onJump(count)} />}
     </div>
-    <FontSize size={size} onSize={onSize} />
+    <FontSize size={size} onSize={onSize} beforeSize={beforeSize} />
     {onHide && <button className="reader-hide" type="button" aria-label="Скрыть панели" title="Скрыть панели · Esc для возврата" onClick={onHide}>
       <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor"
         strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">

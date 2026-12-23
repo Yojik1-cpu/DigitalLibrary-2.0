@@ -22,6 +22,8 @@ export type ResultMeta = {
 export type PassagePage = {
   hits: PassageHit[];
   total: number;
+  available?: number;
+  expanded?: boolean;
   status: SearchStatus;
   resultId?: string;
   revision?: string;

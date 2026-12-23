@@ -95,6 +95,7 @@ test("my bookmarks opens each placement from its own folder", {
       "INSERT INTO bookmark_placements (bookmark_id, book_id, group_id) VALUES ($1, $3, $4), ($2, $3, $4), ($2, $3, NULL)",
       [grouped.id, shared.id, book.id, group.id],
     );
+    await database.pool.query("UPDATE bookmarks SET start_offset = 1, end_offset = 4 WHERE id = $1", [shared.id]);
     const token = createSessionToken(reader.id, sessionSecret);
     const headers = { cookie: `dl_session=${token}` };
     const open = (url: string) => app.inject({ url, headers });
@@ -108,12 +109,13 @@ test("my bookmarks opens each placement from its own folder", {
     const localPage = await open("/my-bookmarks/local");
     assert.match(localPage.body, /Only in the book/);
     assert.match(localPage.body, /Shared bookmark/);
+    assert.ok(localPage.body.includes('&amp;offset=1&amp;endOffset=4"'));
     assert.doesNotMatch(localPage.body, /Only in the group|Открыть в группе/);
     const groupedPage = await open(`/my-bookmarks/${group.id}`);
     assert.match(groupedPage.body, /Only in the group/);
     assert.doesNotMatch(groupedPage.body, /Only in the book|Открыть в читалке/);
     assert.equal(groupedPage.body.match(/Shared bookmark/g)?.length, 1);
-    assert.ok(groupedPage.body.includes(`&amp;groupId=${group.id}`));
+    assert.ok(groupedPage.body.includes(`&amp;offset=1&amp;endOffset=4&amp;groupId=${group.id}`));
     assert.match((await open(`/my-bookmarks/${empty.id}`)).body, /Закладок пока нет/);
     assert.equal((await open("/my-bookmarks/missing")).statusCode, 404);
 

@@ -95,8 +95,9 @@ test("in-book AI follows exact results, honors the group and rejects stale or br
   assert.equal((await get(book+"/search?q=%20&branch=semantic")).json().total,0);
   assert.deepEqual(calls,[]);
   const merged = (await get(query+"&branch=semantic")).json();
-  assert.equal(merged.total,0);
-  assert.equal(merged.status,"not_found");
+  assert.equal(merged.total,1, "an exact quote can also be the nearest passage");
+  assert.equal(merged.status,"found");
+  assert.equal(merged.hits[0].match,"semantic");
   assert.deepEqual(calls,["кит"]);
   const meaning = book+"/search?groupId=1&q=sea&branch=semantic";
   const page = (await get(meaning)).json();
@@ -262,4 +263,28 @@ test("opt-in semantic content remains restricted to metadata and caches the full
   assert.equal(passage.statusCode, 200);
   assert.equal(passage.json().query, "sea");
   assert.deepEqual(calls, ["sea"]);
+});
+test("in-book adaptive preview, extended offsets and pages share one scoped embedding", options, async t => {
+  const { get, pool, calls } = await setup(t);
+  await pool.query(`
+    UPDATE sections SET plain_text=repeat('abcdefghij',100) WHERE book_id=101;
+    DELETE FROM search_fragments WHERE book_id=101;
+    INSERT INTO search_fragments(book_id,section_id,start_offset,end_offset,excerpt,embedding,fingerprint,profile,dimensions)
+    SELECT 101,id,n*20,n*20+10,'abcdefghij','[-1,-3]','x','test-worker',2
+    FROM sections CROSS JOIN generate_series(0,39) n WHERE book_id=101;
+    UPDATE book_search_index SET status='ready' WHERE kind='text' AND book_id=101
+  `);
+  const url = "/api/books/101/search?branch=semantic&q=sea&size=10";
+  const first=(await get(url)).json();
+  assert.equal(first.status,"found"); assert.equal(first.total,5); assert.equal(first.available,40);
+  assert.equal(first.hits.length,5); assert.equal(first.expanded,false); assert.equal(calls.length,1);
+  assert.equal((await get(url+"&expanded=1")).statusCode,400);
+  const expanded=url+"&expanded=1&resultId="+first.resultId;
+  const fourth=(await get(expanded+"&page=4")).json();
+  assert.equal(fourth.total,40); assert.equal(fourth.hits.length,10);
+  assert.equal(fourth.hits[3].position.offset,660); assert.equal(calls.length,1);
+  assert.equal((await get(expanded+"&page=5")).json().hits.length,0);
+  assert.equal((await get(expanded.replace("/101/","/100/"))).statusCode,403);
+  const compact=(await get(url+"&resultId="+first.resultId)).json();
+  assert.equal(compact.hits.length,5); assert.equal(calls.length,1);
 });
