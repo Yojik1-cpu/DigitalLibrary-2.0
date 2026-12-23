@@ -27,6 +27,7 @@ type Props = {
 };
 
 const size = 30;
+const semanticSize = 10;
 
 const preferences = new Map<string, boolean>();
 
@@ -107,13 +108,14 @@ export function FragmentSearch({ api, groupId, panel, update, choose, check, rea
     update({ open, value: text, start: 0 });
   }
 
-  async function byMeaning(exact: PassagePage, start = 0, resultId?: string) {
+  async function byMeaning(exact: PassagePage, start = 0, resultId?: string, expanded = false) {
     semantic.current?.abort();
     semantic.current = new AbortController();
     const { signal } = semantic.current;
-    const params = new URLSearchParams({ q: value.trim(), branch: "semantic", page: String(start / size + 1), size: String(size) });
+    const params = new URLSearchParams({ q: value.trim(), branch: "semantic", page: String(start / semanticSize + 1), size: String(semanticSize) });
     if (groupId) params.set("groupId", groupId);
     if (resultId) params.set("resultId", resultId);
+    if (expanded) params.set("expanded", "1");
     if (exact.revision) params.set("revision", exact.revision);
     setNote("Ищем по смыслу…");
     try {
@@ -130,7 +132,7 @@ export function FragmentSearch({ api, groupId, panel, update, choose, check, rea
         return setNote(cause[result.reason ?? "failed"] + " Повторите поиск.");
       }
       patch({ meaning: result, meaningStart: start, meaningActive: undefined });
-      setNote(result.total ? "" : "Других фрагментов по смыслу нет.");
+      setNote(result.total ? "" : "Фрагментов по смыслу не найдено.");
     } catch {
       if (!signal.aborted) setNote("Поиск с ИИ недоступен. Повторите поиск.");
     }
@@ -248,7 +250,8 @@ export function FragmentSearch({ api, groupId, panel, update, choose, check, rea
       {page && ready && !ai && <p className="ai-note">Не нашли нужное место? Включите поиск с ИИ и нажмите «Найти».</p>}
       <div role="status" className="ai-note">{note}</div>
       {ai && ready && !!meaning?.total && <>
-        <h3>По смыслу · {meaning.total}</h3>
+        <h3>{meaning.expanded ? "Расширенный список по смыслу" : "Ближайшие по смыслу"} · {meaning.total}</h3>
+        {meaning.expanded && <p className="ai-note">От ближайших к менее похожим. Это фрагменты текста, не точные совпадения.</p>}
         <ol start={meaningStart + 1}>
           {meaning.hits.map((hit, i) => <li key={meaningStart + i}>
             <button type="button" data-hit="semantic" aria-current={meaningActive === meaningStart + i}
@@ -257,11 +260,15 @@ export function FragmentSearch({ api, groupId, panel, update, choose, check, rea
             </button>
           </li>)}
         </ol>
-        {page && meaning.total > size && <nav aria-label="Страницы по смыслу">
-          <button type="button" disabled={!meaningStart} onClick={() => void byMeaning(page, meaningStart-size, meaning.resultId)}>Назад</button>
-          <span>{meaningStart / size + 1} из {Math.ceil(meaning.total / size)}</span>
-          <button type="button" disabled={meaningStart + size >= meaning.total}
-            onClick={() => void byMeaning(page, meaningStart+size, meaning.resultId)}>Далее</button>
+        {page && !meaning.expanded && (meaning.available ?? 0) > meaning.total &&
+          <button type="button" onClick={() => void byMeaning(page, meaning.total >= semanticSize ? semanticSize : 0, meaning.resultId, true)}>
+            Показать больше фрагментов
+          </button>}
+        {page && meaning.total > semanticSize && <nav aria-label="Страницы по смыслу">
+          <button type="button" disabled={!meaningStart} onClick={() => void byMeaning(page, meaningStart-semanticSize, meaning.resultId, true)}>Назад</button>
+          <span>{meaningStart / semanticSize + 1} из {Math.ceil(meaning.total / semanticSize)}</span>
+          <button type="button" disabled={meaningStart + semanticSize >= meaning.total}
+            onClick={() => void byMeaning(page, meaningStart+semanticSize, meaning.resultId, true)}>Далее</button>
         </nav>}
       </>}
     </aside>}

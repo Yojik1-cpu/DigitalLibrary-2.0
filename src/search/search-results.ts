@@ -7,18 +7,18 @@ import type { SearchDependencies } from "./semantic.js";
 export type SearchService = SearchDependencies & { results: SearchResults };
 type Scope = { owner: string; context: string; query: string; profile: string; revision: string };
 type Candidate = { id: string; distance?: number; passage?: Passage };
-type Entry = Scope & { items: Candidate[]; partial: boolean; expires: number; displayQuery: string };
+type Entry = Scope & { items: Candidate[]; partial: boolean; expires: number; displayQuery: string; primaryCount?: number };
 
 export class SearchResults {
   private entries = new Map<string, Entry>();
   constructor(private capacity = 256, private ttl = 15 * 60_000, private now = Date.now) {}
 
-  save(scope: Scope, items: Candidate[], partial: boolean, displayQuery = scope.query) {
+  save(scope: Scope, items: Candidate[], partial: boolean, displayQuery = scope.query, primaryCount?: number) {
     const key = randomUUID();
     const oldest = this.entries.keys().next().value;
     if (oldest && this.entries.size >= this.capacity) this.entries.delete(oldest);
     this.entries.set(key, { ...scope, items: items.map(({ id, distance, passage }) => ({ id, distance, passage })),
-      partial, displayQuery, expires: this.now() + this.ttl });
+      partial, displayQuery, primaryCount, expires: this.now() + this.ttl });
     return key;
   }
 

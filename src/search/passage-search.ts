@@ -1,40 +1,11 @@
 import type { Passage } from "../contracts/search.js";
-import { findText, textVersion } from "./lexical.js";
+import { textVersion } from "./lexical.js";
 import { findSimilar, type SearchDependencies } from "./semantic.js";
 import type { PassageHit } from "../contracts/search.js";
 
-function sameSection(a: PassageHit, b: PassageHit) {
-  return a.bookId === b.bookId && a.version === b.version && a.position.sectionId === b.position.sectionId;
-}
-
-export function mergeHits(exact: PassageHit[], ranked: PassageHit[]): PassageHit[] {
-  const keys = new Set<string>();
-  const quotes = exact.filter(hit => {
-    const key = [hit.bookId, hit.version, hit.position.sectionId, hit.position.offset, hit.endOffset].join(":");
-    if (keys.has(key)) return false;
-    keys.add(key);
-    return true;
-  });
-  const retained: PassageHit[] = [];
-  for (const hit of ranked) {
-    const start = hit.position.offset;
-    if (quotes.some(q => sameSection(q, hit) && start <= q.position.offset && q.endOffset <= hit.endOffset)) continue;
-    if (retained.some(other => {
-      const left = other.position.offset;
-      const overlap = Math.min(hit.endOffset, other.endOffset) - Math.max(start, left);
-      return sameSection(hit, other) && 2 * overlap >= Math.min(hit.endOffset - start, other.endOffset - left);
-    })) continue;
-    retained.push(hit);
-  }
-  return quotes.concat(retained);
-}
-
+// Reader shelves are independent: an exact quote must not hide a related passage.
 export async function semanticPassages(service: SearchDependencies, bookId: string, query: string) {
-  const result = await findSimilar(service, bookId, query, service.profile?.candidates ?? 0);
-  if (!result.items.length) return result;
-  const quotes = await findText(service.database, bookId, query, Number.MAX_SAFE_INTEGER);
-  const items = mergeHits(quotes, result.items).filter(hit => hit.match === "semantic");
-  return { ...result, items, status: items.length ? "found" : "not_found" };
+  return findSimilar(service, bookId, query, service.profile?.candidates ?? 0, true);
 }
 
 export async function verifyPassages({ database }: SearchDependencies, bookId: string, passages: Passage[]) {

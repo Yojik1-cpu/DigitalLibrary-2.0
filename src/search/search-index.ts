@@ -152,7 +152,7 @@ const eligibleText = `SELECT f.book_id,f.section_id,f.start_offset,f.end_offset,
 
 // Ranking scores are computed once. Walk thresholds over the retained real candidates,
 // never by issuing another embedding request or searching the corpus again.
-export function adaptiveCatalog<T extends { distance: number; established: boolean }>(
+export function adaptiveMatches<T extends { distance: number; established: boolean }>(
   ranked: T[], initial: number, floor: number, step: number, minimum: number, limit: number,
 ): T[] {
   const valid = ranked.filter(x => Number.isFinite(x.distance));
@@ -273,29 +273,55 @@ export async function selectNearestBooks(
     [JSON.stringify(vector), maxDistance, maxBooks, profile.id, profile.dimensions,
       words, minChars, singleDistance, Math.max(10, fallback.minimum), ...(scope?.values ?? [])],
   );
-  const selected = adaptiveCatalog(rows, singleDistance, Math.max(singleDistance, fallback.floorDistance), fallback.step,
+  const selected = adaptiveMatches(rows, singleDistance, Math.max(singleDistance, fallback.floorDistance), fallback.step,
     fallback.minimum, maxBooks);
   const ordered = profile.catalog && words.length >= 3 ? orderPlotFront(selected) : selected;
   return ordered.map(({ established, corroborated, passage, ...book }) =>
       passage ? { ...book, passage } : book) as RankedBook[];
 }
 
+export function distinctPassages<T extends PassageHit>(ranked: T[]): T[] {
+  const retained: T[] = [];
+  for (const hit of ranked) {
+    const start = hit.position.offset;
+    if (retained.some(other => {
+      if (hit.bookId !== other.bookId || hit.version !== other.version ||
+          hit.position.sectionId !== other.position.sectionId) return false;
+      const left = other.position.offset;
+      const overlap = Math.min(hit.endOffset, other.endOffset) - Math.max(start, left);
+      return 2 * overlap >= Math.min(hit.endOffset - start, other.endOffset - left);
+    })) continue;
+    retained.push(hit);
+  }
+  return retained;
+}
+
 export async function selectNearest(
-  database: Queryable, bookId: string, vector: readonly number[], profile: SearchProfile, limit: number,
+  database: Queryable, bookId: string, vector: readonly number[], profile: SearchProfile, limit: number, includeAdditional = false,
 ) {
-  const { rows } = await database.query<PassageHit>(
+  const { rows } = await database.query<PassageHit & { distance: number; established: boolean }>(
     `WITH eligible AS MATERIALIZED (${eligibleText} AND f.book_id=$6 AND vector_dims(f.embedding)=$5),
-     best AS (
-       SELECT e.*, e.embedding <=> $1::vector AS distance FROM eligible e
+     best AS MATERIALIZED (
+       SELECT e.book_id,e.section_id,e.start_offset,e.end_offset,e.embedding <=> $1::vector AS distance
+       FROM eligible e ORDER BY distance,e.section_id,e.start_offset LIMIT $3
      )
      SELECT s.book_id AS "bookId", coalesce(s.title,'Раздел '||s.ordinal) AS chapter,
        json_build_object('sectionId',s.id::text,'offset',b.start_offset) AS position,
        b.end_offset AS "endOffset", encode(sha256(convert_to(s.plain_text,'UTF8')),'hex') AS version,
-       left(f.excerpt,210) AS snippet,'semantic' AS match
+       left(f.excerpt,210) AS snippet,'semantic' AS match,b.distance,b.distance <= $2 AS established
      FROM best b JOIN sections s ON s.id=b.section_id
      JOIN search_fragments f ON (f.book_id,f.section_id,f.start_offset)=(b.book_id,b.section_id,b.start_offset)
-     WHERE b.distance<=$2 ORDER BY b.distance,s.ordinal,b.start_offset LIMIT $3`,
-    [JSON.stringify(vector), profile.maxDistance, Math.min(limit, profile.candidates), profile.id, profile.dimensions, bookId],
+     ORDER BY b.distance,s.ordinal,b.start_offset`,
+    [JSON.stringify(vector), profile.maxDistance, profile.candidates, profile.id, profile.dimensions, bookId],
   );
-  return rows;
+  // Dedupe before filling the requested shelf, so overlapping evidence is counted once.
+  // Relax in memory, and never search other books or request a second embedding.
+  const ranked = distinctPassages(rows.filter(row => Number.isFinite(row.distance)));
+  const selected = adaptiveMatches(ranked, profile.maxDistance, Math.max(profile.maxDistance, 0.6),
+    0.05, 5, Math.min(limit, profile.candidates, 10));
+  const first = new Set(selected);
+  return (includeAdditional ? ranked.slice(0, limit) : selected).map(row => {
+    const { distance, established, ...hit } = row;
+    return { ...hit, additional: !first.has(row) };
+  });
 }

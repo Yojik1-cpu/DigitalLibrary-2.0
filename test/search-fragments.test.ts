@@ -5,7 +5,6 @@ import { migrate } from "../db/migrate.js";
 import { buildApp } from "../src/app.js";
 import { createSessionToken } from "../src/auth.js";
 import { insertBook } from "../src/books/store.js";
-import { mergeHits } from "../src/search/passage-search.js";
 import { findText } from "../src/search/lexical.js";
 import type { PassagePage } from "../src/contracts/search.js";
 import { createTestDatabase } from "./database.js";
@@ -46,7 +45,7 @@ test("search preserves source offsets, word order and context before indexing", 
   assert.equal(response.headers["cache-control"], "no-store");
   const page = response.json<PassagePage>();
   assert.equal(page.total, 4);
-  assert.deepEqual(mergeHits(page.hits, page.hits.map(hit => ({ ...hit, match: "semantic" }))), page.hits);
+  assert.ok(page.hits.every(hit => hit.match === "lexical"));
   const check = "/api/books/" + book.id + "/sections/" + book.sections[0].id + "?version=";
   assert.equal((await app.inject({ url: check + hits[0].version, headers })).statusCode, 200);
   assert.equal((await app.inject({ url: check + "old", headers })).statusCode, 409);

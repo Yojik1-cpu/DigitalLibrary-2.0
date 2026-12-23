@@ -81,7 +81,7 @@ export function findBooks(deps: SearchDependencies, query: string, limit: number
     selectNearestBooks(deps.database, vector, profile, limit, query, scope), scope);
 }
 
-export function findSimilar(deps: SearchDependencies, bookId: string, query: string, limit: number) {
-  return search<PassageHit>(deps, query, bookId, (vector, profile) =>
-    selectNearest(deps.database, bookId, vector, profile, limit));
+export function findSimilar(deps: SearchDependencies, bookId: string, query: string, limit: number, includeAdditional = false) {
+  return search<PassageHit & { additional: boolean }>(deps, query, bookId, (vector, profile) =>
+    selectNearest(deps.database, bookId, vector, profile, limit, includeAdditional));
 }

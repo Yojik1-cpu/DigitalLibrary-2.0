@@ -5,7 +5,7 @@ import { deny, isHttpError, readerAccess } from "../http/access.js";
 import { textPage } from "../search/lexical.js";
 import type { AuthRouteOptions } from "./auth.js";
 
-type Query = { revision?: string; resultId?: string; source?: string; groupId?: string; q?: string; branch?: string; page?: string; size?: string };
+type Query = { revision?: string; resultId?: string; source?: string; groupId?: string; q?: string; branch?: string; page?: string; size?: string; expanded?: string };
 
 export function registerSearchFragmentRoutes(app: FastifyInstance, options: AuthRouteOptions & { search: SearchService }) {
   app.get<{ Params: { bookId: string }; Querystring: Query }>(
@@ -17,7 +17,9 @@ export function registerSearchFragmentRoutes(app: FastifyInstance, options: Auth
       const { bookId } = request.params;
       const { q = "", branch = "lexical", page = "1", size = "30" } = request.query;
       const { source, resultId, revision: expected, groupId } = request.query;
-      if ((branch !== "lexical" && branch !== "semantic") ||
+      const expanded = request.query.expanded === "1";
+      if ((request.query.expanded !== undefined && (!expanded || branch !== "semantic" || !resultId || source)) ||
+          (branch !== "lexical" && branch !== "semantic") ||
           (source !== undefined && (source !== "catalog" || branch !== "semantic" || !resultId)) || typeof q !== "string" ||
           typeof page !== "string" || !/^[1-9]\d*$/.test(page) ||
           typeof size !== "string" || !/^[1-9]\d*$/.test(size) || Number(size) > 100 ||
@@ -52,19 +54,21 @@ export function registerSearchFragmentRoutes(app: FastifyInstance, options: Auth
           return { ...meta, revision, total: 0, hits: [] };
         }
         key = service.results.save(scope, result.items.map(({ position, endOffset, version }) =>
-          ({ id: bookId, passage: { position, endOffset, version } })), false);
+          ({ id: bookId, passage: { position, endOffset, version } })), false, scope.query, result.items.filter(hit => !hit.additional).length);
       }
       const cached = service.results.read(key, scope, !!source && request.query.q === undefined);
       if (cached.code !== 200) return reply.code(cached.code).send({ error: "Результат недоступен" });
       const { items, displayQuery } = cached.entry;
+      const available = items.length;
+      const total = expanded ? available : (cached.entry.primaryCount ?? available);
       const offset = (Number(page) - 1) * Number(size);
-      const selected = source ? items.filter(item => item.id === bookId) : items.slice(offset, offset + Number(size));
+      const selected = source ? items.filter(item => item.id === bookId) : items.slice(offset, Math.min(total, offset + Number(size)));
       const passages = selected.flatMap(item => item.passage ?? []);
       if (source && !passages.length) return reply.code(404).send({ error: "Фрагмент не найден" });
       const hits = await verifyPassages(service, bookId, passages);
       if (!hits || revision !== await revisionOf(service, target)) return stale();
       if (source) return { query: displayQuery, hit: hits[0] };
-      return { status: "found", total: items.length, hits, revision, resultId: key, partial: false };
+      return { status: "found", total, available, expanded, hits, revision, resultId: key, partial: false };
     },
   );
 }

@@ -4,7 +4,8 @@ import { migrate } from "../db/migrate.js";
 import { readProfile } from "../src/embedding/profile.js";
 import type { PassageHit } from "../src/contracts/search.js";
 import { catalogPage, structuredCatalogPage, structuredSet } from "../src/search/catalog.js";
-import { mergeHits, verifyPassages } from "../src/search/passage-search.js";
+import { distinctPassages } from "../src/search/search-index.js";
+import { verifyPassages } from "../src/search/passage-search.js";
 import { textVersion } from "../src/search/lexical.js";
 import { findBooks, findSimilar } from "../src/search/semantic.js";
 import { createTestDatabase } from "./database.js";
@@ -23,13 +24,12 @@ test("a semantic link lands on the first visible character after a separator", a
   assert.equal(await verifyPassages({ database,queue }, "2", [{ ...passage, endOffset:3 }]), null);
 });
 
-test("exact addresses take precedence and overlap is measured against retained results only", () => {
+test("semantic passage overlap is measured against retained results of the same book, section and version", () => {
   const hit = (a: number, b: number, match: PassageHit["match"] = "semantic"): PassageHit =>
     ({ bookId: "1", position: { sectionId: "7", offset: a }, endOffset: b, version: "v1", snippet: "дом", match });
-  const exact = [hit(5,8,"lexical"),hit(200,203,"lexical")];
-  const ranked = [hit(0,40),hit(50,90),hit(70,110),hit(95,135)];
-  assert.deepEqual(mergeHits([...exact, exact[0]], ranked).map(x => x.position.offset), [5,200,50,95]);
-  assert.equal(mergeHits(exact, [{...hit(0,40),version:"v2"}, {...hit(0,40),bookId:"2"}]).length, 4);
+  const ranked = [hit(0,40),hit(0,40),hit(50,90),hit(70,110),hit(95,135)];
+  assert.deepEqual(distinctPassages(ranked).map(x => x.position.offset), [0,50,95]);
+  assert.equal(distinctPassages([hit(0,40), {...hit(0,40),version:"v2"}, {...hit(0,40),bookId:"2"}]).length, 3);
 });
 
 test("distance and candidate settings are checked", async () => {
@@ -82,6 +82,11 @@ test("Qwen catalog retrieval embeds once and tops up from compatible available e
 
   // A single compatible remaining book is still eligible for the nearest-available fallback.
   await pool.query("DELETE FROM books WHERE id<>3");
+  const fallback = await findSimilar({ ...deps, queue: { async embed() { return {status:"ready" as const,vector:[-1,0]}; } } }, "3", "anything", 128);
+  assert.equal(fallback.status,"found");
+  assert.equal(fallback.items.length,3, "weak real passages, fewer than five exist");
+  assert.ok(fallback.items.every(h => h.bookId==="3" && h.match==="semantic"));
+  assert.equal(new Set(fallback.items.map(h => h.position.offset)).size,3);
   const missing = await findBooks(deps, "Unknown Name", 5);
   assert.equal(missing.status, "found");
   assert.deepEqual(missing.items.map(x => x.id), ["3"]);
