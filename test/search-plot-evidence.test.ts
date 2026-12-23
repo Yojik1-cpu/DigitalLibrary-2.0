@@ -3,7 +3,6 @@ import test from "node:test";
 import {migrate} from "../db/migrate.js";
 import {createTestDatabase} from "./database.js";
 import {selectNearestBooks,orderPlotFront} from "../src/search/search-index.js";
-import {lexicalSet} from "../src/search/catalog.js";
 test("plot ranking rewards distinct sections, not repeated windows; keeps convincing metadata, short books, and name lookups", {
   skip: !process.env.TEST_DATABASE_URL && "requires separate test DB",
 }, async t=>{
@@ -23,7 +22,7 @@ test("plot ranking rewards distinct sections, not repeated windows; keeps convin
   }
   await add(1,[.05,.75,.75,.75,.75],true);await add(2,[.13,.14,.15,.16,.17]);await add(3,[.1]);await add(5,[0],false, "different-profile");
   await pool.query("insert into book_search_index(book_id,kind,status,profile,dimensions,embedding,fingerprint) values(4,'metadata','ready','p',2,$1::vector,'test')",[v(.08)]);
-  const fetch=(q:string,limit=32)=>lexicalSet(pool,q).then(f=>selectNearestBooks(pool,[1,0],p,limit,q,f));
+  const fetch=(q:string,limit=32)=>selectNearestBooks(pool,[1,0],p,limit,q);
   const scene=await fetch("some long narrative clue");
   assert.deepEqual(scene.map(x=>x.id),["4","3","2","1"]);
   assert.ok(scene[2].distance<scene[3].distance);assert.ok(scene[2].passage);assert.ok(!scene[0].passage);

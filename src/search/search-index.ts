@@ -141,7 +141,6 @@ export async function getBookIndexState(pool: Queryable, bookId: string) {
     hasText: rows[0]?.hasText ?? false };
 }
 
-type FastSet = CatalogSet;
 export type RankedBook = CatalogBook & { distance: number };
 
 // Migration 011 checks dimensions on write. Guard <=> with the stored size
@@ -189,12 +188,12 @@ export function orderPlotFront<T extends { established: boolean; corroborated: n
 }
 
 export async function selectNearestBooks(
-  database: Queryable, vector: readonly number[], profile: SearchProfile, limit: number, query: string, fast?: FastSet, scope?: FastSet,
+  database: Queryable, vector: readonly number[], profile: SearchProfile, limit: number, query: string, scope?: CatalogSet,
 ) {
-  const exclude = fast ? fast.sql.replace(/\$(\d+)/g, (_, n) => "$" + (Number(n) + 9)) : "SELECT NULL::bigint AS id WHERE false";
-  const offset = 9 + (fast?.values.length ?? 0);
+  // The lexical and semantic shelves are ranked independently. Metadata filters still constrain eligibility.
+  const offset = 9;
   const scopeSql = scope?.sql.replace(/\$(\d+)/g, (_, n) => "$" + (Number(n) + offset));
-  const scopeCte = scopeSql ? `, scope AS MATERIALIZED (${scopeSql})` : "";
+  const scopeCte = scopeSql ? `scope AS MATERIALIZED (${scopeSql}), ` : "";
   const filter = scope ? " AND EXISTS (SELECT 1 FROM scope WHERE scope.id=f.book_id)" : "";
   const metadata = scope ? "" : `UNION ALL SELECT book_id,NULL,NULL,NULL,embedding,dimensions FROM book_search_index
        WHERE kind='metadata' AND status='ready' AND profile=$4 AND dimensions=$5
@@ -240,13 +239,12 @@ export async function selectNearestBooks(
      )`;
   type Score = RankedBook & { established: boolean; corroborated: number };
   const { rows } = await database.query<Score>(
-    `WITH fast AS MATERIALIZED (${exclude})${scopeCte}, eligible AS (
+    `WITH ${scopeCte}eligible AS (
        ${eligibleText} AND f.end_offset - f.start_offset >= $7${filter}
        ${metadata}
      ), distances AS MATERIALIZED (
        SELECT e.book_id,e.section_id,e.start_offset,e.end_offset,
          CASE WHEN e.dimensions=$5 THEN e.embedding <=> $1::vector END AS d FROM eligible e
-       WHERE NOT EXISTS (SELECT 1 FROM fast WHERE fast.id=e.book_id)
      ), ${signals}, evidence AS (
        SELECT *,bool_or(distance<=$8) OVER () AS any_strong FROM per_book
      ), rawbest AS MATERIALIZED (
@@ -273,7 +271,7 @@ export async function selectNearestBooks(
        SELECT 1 FROM catalog_terms WHERE book_id=b.id AND field='author' AND token=ANY($6::text[])
      ) THEN 0.015 ELSE 0 END`},b.id`,
     [JSON.stringify(vector), maxDistance, maxBooks, profile.id, profile.dimensions,
-      words, minChars, singleDistance, Math.max(10, fallback.minimum), ...(fast?.values ?? []), ...(scope?.values ?? [])],
+      words, minChars, singleDistance, Math.max(10, fallback.minimum), ...(scope?.values ?? [])],
   );
   const selected = adaptiveCatalog(rows, singleDistance, Math.max(singleDistance, fallback.floorDistance), fallback.step,
     fallback.minimum, maxBooks);
