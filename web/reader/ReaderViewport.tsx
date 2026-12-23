@@ -3,13 +3,13 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObj
 import { ReaderControls } from "./ReaderControls.js";
 import type { Passage } from "../../src/contracts/search.js";
 import type { ReaderSection } from "../../src/contracts/book.js";
-import { indexSection, measurePages, pageAt, type SectionPages } from "./pagination.js";
+import { indexSection, indexArticle, selectedGlyphRange, measurePages, pageAt, type SectionPages } from "./pagination.js";
 
 type Props = {
   section: ReaderSection;
   offset: number;
   pageHint?: number;
-  selection?: Passage & { match?: 'semantic' | 'lexical' };
+  selection?: Pick<Passage, 'position' | 'endOffset'> & { match?: 'semantic' | 'lexical' };
   initialSize?: number;
   content: RefObject<HTMLElement | null>;
   onTurn: (offset: number, direction: "previous" | "next" | "jump", page: number) => void;
@@ -33,60 +33,48 @@ const styles = `
   }
 `;
 
-// Some books have inline markup inside a word. Only remove synthetic gaps if
-// the resulting glyph sequence agrees exactly with the imported text.
-function indexArticle(article: HTMLElement, text: string) {
-  const indexed = indexSection(article, text);
-  if (indexed) return indexed;
-  const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
-  const parts: string[] = [];
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const part = node.textContent?.normalize("NFC").replace(/\s+/gu, " ").trim();
-    if (part) parts.push(part);
-  }
-  const glyphs = indexSection(article, parts.join(" "));
-  if (!glyphs) return null;
-  let offset = 0;
-  let previous: Text | undefined;
-  let end = 0;
-  for (const g of glyphs) {
-    if (text[offset] === " ") offset++;
-    else if (previous === g.node && end !== g.start) return null;
-    const value = g.node.data.slice(g.start, g.end).normalize("NFC");
-    if (!text.startsWith(value, offset)) return null;
-    g.offset = offset;
-    offset += value.length;
-    previous = g.node;
-    end = g.end;
-  }
-  return offset === text.length ? glyphs : null;
-}
-
 export function ReaderViewport({ section, offset, pageHint, selection, initialSize, content, onTurn, onBoundary, onVisible,
   onHide, onSizeChange, preview }: Props) {
   const viewport = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(initialSize ?? 1.15);
   const [layoutState, setLayout] = useState<{
     section: ReaderSection; pages: SectionPages | null; glyphs: ReturnType<typeof indexSection>;
+    inputOffset: number; inputHint?: number; textAnchor: number;
   }>();
   const [line, setLine] = useState<{ top: number; height: number }>();
   const [unmapped, setUnmapped] = useState(false);
   const measured = layoutState?.section === section;
   const pages = measured ? layoutState.pages : null;
   const anchor = useRef(offset);
+  const desired = useRef({ section, offset, pageHint });
+  desired.current = { section, offset, pageHint };
+  const lastPage = useRef<{ section: ReaderSection; inputOffset: number; inputHint?: number;
+    start: number; end: number }>(undefined);
+  const beforeFont = useRef<number | undefined>(undefined);
+  const pinned = measured && layoutState.inputOffset === offset && layoutState.inputHint === pageHint
+    ? layoutState.textAnchor : offset;
+  function selectedOnPage(glyphs: ReturnType<typeof indexArticle>) {
+    const old = lastPage.current, addr = desired.current;
+    if (!old || old.section !== addr.section || old.inputOffset !== addr.offset || old.inputHint !== addr.pageHint ||
+        !content.current) return undefined;
+    const mark = selectedGlyphRange(content.current, glyphs);
+    return mark && mark.offset >= old.start && mark.offset < old.end ? mark.offset : undefined;
+  }
   const html = useMemo(() => ({ __html: section.safeHtml }), [section.safeHtml]);
   const page = !pages ? 0
-    : pageHint !== undefined && pages.starts[pageHint] === offset ? pageHint
-    : offset === 0 && !selection ? 0 : pageAt(pages.starts, offset);
+    : pageHint !== undefined && pages.starts[pageHint] === pinned ? pageHint
+    : pinned === 0 && !selection ? 0 : pageAt(pages.starts, pinned);
 
   useLayoutEffect(() => {
-    anchor.current = offset;
+    anchor.current = pinned;
     if (!measured) return;
     if (viewport.current && pages) {
       viewport.current.scrollLeft = pages.columns[page] * viewport.current.getBoundingClientRect().width;
     }
-    onVisible?.(pages?.starts[page] ?? offset, pages?.starts[page + 1] ?? section.plainText.length + 1);
-  }, [offset, page, pages, section, measured, onVisible]);
+    const start = pages?.starts[page] ?? pinned, end = pages?.starts[page + 1] ?? section.plainText.length + 1;
+    lastPage.current = { section, inputOffset: offset, inputHint: pageHint, start, end };
+    onVisible?.(start, end);
+  }, [offset, pageHint, pinned, page, pages, section, measured, onVisible]);
 
   useLayoutEffect(() => {
     const box = viewport.current!;
@@ -97,6 +85,15 @@ export function ReaderViewport({ section, offset, pageHint, selection, initialSi
     let continuous = false;
     function layout() {
       frame = 0;
+      const addr = desired.current, old = lastPage.current;
+      const same = old?.section === addr.section && old.inputOffset === addr.offset && old.inputHint === addr.pageHint;
+      // Preserve an actual selected word, an explicit bookmark/search address, or the visible column start.
+      const currentSelection = selectedOnPage(glyphs);
+      const textAnchor = same ? beforeFont.current ?? currentSelection ??
+        (addr.pageHint === undefined && addr.offset >= old!.start && addr.offset < old!.end
+          ? addr.offset : old!.start) : addr.offset;
+      beforeFont.current = undefined;
+      anchor.current = textAnchor;
       box.toggleAttribute("data-columns", true);
       const next = glyphs && getComputedStyle(article).direction === "ltr"
         && getComputedStyle(article).writingMode === "horizontal-tb"
@@ -114,7 +111,7 @@ export function ReaderViewport({ section, offset, pageHint, selection, initialSi
         }
       }
       continuous = !next;
-      setLayout({ section, pages: next, glyphs });
+      setLayout({ section, pages: next, glyphs, inputOffset: addr.offset, inputHint: addr.pageHint, textAnchor });
     }
     function schedule() {
       if (active && !frame) frame = requestAnimationFrame(layout);
@@ -199,6 +196,8 @@ export function ReaderViewport({ section, offset, pageHint, selection, initialSi
       previous={page > 0 || !!(section.previousSectionId && onBoundary)}
       next={!!(pages && page + 1 < pages.starts.length) || !!(section.nextSectionId && onBoundary)}
       onStep={step} onJump={jump} onHide={onHide} preview={preview} size={size}
-      onSize={value => { setSize(value); onSizeChange?.(value); }} />}
+      beforeSize={() => { beforeFont.current = selectedOnPage(layoutState?.glyphs ?? null); }}
+      onSize={value => { beforeFont.current ??= selectedOnPage(layoutState?.glyphs ?? null);
+        setSize(value); onSizeChange?.(value); }} />}
   </>;
 }

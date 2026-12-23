@@ -31,7 +31,9 @@ function BookmarkDialog({ api, sectionId, groupId, position, onClose }: {
   const [data, setData] = useState<ReaderBookmarks | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [placements, setPlacements] = useState<string[]>([]);
-  const [title, setTitle] = useState("");
+  const range = position?.endOffset !== undefined;
+  // The existing schema requires a name for a stored range. Show the default before saving.
+  const [title, setTitle] = useState(range ? "Фрагмент" : "");
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -71,7 +73,7 @@ function BookmarkDialog({ api, sectionId, groupId, position, onClose }: {
         headers: { "Content-Type": "application/json", "X-CSRF-Token": data.csrfToken },
         body: JSON.stringify({
           sectionId, offset: position.offset, placements,
-          ...(title.trim() ? { title, description, endOffset: position.endOffset } : {}),
+          ...(title.trim() || range ? { title: title.trim() || "Фрагмент", description, endOffset: position.endOffset } : {}),
         }),
       });
       if (!response.ok) throw new Error();
@@ -121,6 +123,7 @@ function BookmarkDialog({ api, sectionId, groupId, position, onClose }: {
         {!position && <p>Не удалось найти выделение в тексте. Выделите фрагмент ещё раз.</p>}
         {position && !saved && <form onSubmit={save}>
           <label>Название <input value={title} maxLength={120} onChange={event => setTitle(event.target.value)} /></label>
+          {range && !title.trim() && <p>Выделение сохранится с названием «Фрагмент».</p>}
           <label>Описание
             <textarea value={description} maxLength={2000} disabled={!title.trim()}
               onChange={event => setDescription(event.target.value)} />

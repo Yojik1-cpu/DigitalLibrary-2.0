@@ -16,6 +16,7 @@ type BookmarkRow = {
   section_id: string;
   section_title: string | null;
   start_offset: number;
+  end_offset: number | null;
   title: string | null;
   description: string | null;
   placements: Placement[];
@@ -33,7 +34,7 @@ export async function listBookmarks(
 ) {
   const { rows } = await database.query<BookmarkRow>(
     `SELECT bm.id, bm.book_id, b.title AS book_title, bm.section_id,
-            s.title AS section_title, bm.start_offset, bm.title, bm.description,
+            s.title AS section_title, bm.start_offset, bm.end_offset, bm.title, bm.description,
             jsonb_agg(jsonb_build_object(
               'groupId', placement.group_id::text, 'label', COALESCE(g.name, 'Личная библиотека')
             ) ORDER BY placement.group_id NULLS FIRST) AS placements
@@ -56,6 +57,7 @@ function readerUrl(bookmark: BookmarkRow, groupId: string | null) {
     sectionId: bookmark.section_id,
     offset: String(bookmark.start_offset),
   });
+  if (bookmark.end_offset != null) query.set("endOffset", String(bookmark.end_offset));
   if (groupId !== null) query.set("groupId", groupId);
   return `/reader/${bookmark.book_id}?${query}`;
 }

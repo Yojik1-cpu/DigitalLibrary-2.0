@@ -49,6 +49,16 @@ function readerEventId(): string {
 
 const emptyPanel: Panel = { open: false, value: "", start: 0 };
 
+const fontKey = (reader: string) => "dl.reader.font.v1:" + reader;
+const validFont = (size: number | undefined) => size === 1 || size === 1.15 || size === 1.5;
+function preferredFont(reader: string, fallback?: number) {
+  try {
+    const stored = Number(localStorage.getItem(fontKey(reader)));
+    if (validFont(stored)) return stored;
+  } catch { /* Per-tab choice is still usable in private browsing. */ }
+  return validFont(fallback) ? fallback! : 1.15;
+}
+
 function describe(section: ReaderSection, offset: number) {
   const template = document.createElement("template");
   template.innerHTML = section.safeHtml;
@@ -227,6 +237,7 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
       const saved = store?.find() ?? (!groupId && validPosition(state?.position) ? state.position : null);
       const start = { sectionId: book.firstSectionId, offset: 0 };
       readerId.current = book.readerId;
+      setInitialSize(preferredFont(book.readerId, canResume ? resume.font : undefined));
       setAvailability(book.searchAvailability);
       async function fromCatalog(resultId: string): Promise<Incoming> {
         const params = new URLSearchParams({ resultId, source: "catalog", branch: "semantic" });
@@ -253,7 +264,6 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
         }
         if (signal.aborted) return;
         dismissReturn(resume);
-        setInitialSize(resume.font);
         session.current = { visible: position, confirmed: saved, recent: [], preview: resume.preview };
         setTarget({ ...position, reason: "resume", time: performance.now(),
           hit: hit?.position.sectionId === position.sectionId ? hit : undefined });
@@ -508,6 +518,11 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
     setTarget({ ...failed, time: performance.now() });
   }
 
+  const markedEnd = Number(entry.get("endOffset"));
+  const bookmarkMark = displayed && displayed.target.reason === "jump" && !displayed.target.hit &&
+    entry.get("sectionId") === displayed.section.id && Number(entry.get("offset")) === displayed.offset &&
+    Number.isSafeInteger(markedEnd) && markedEnd > displayed.offset && markedEnd <= displayed.section.plainText.length
+    ? { position: { sectionId: displayed.section.id, offset: displayed.offset }, endOffset: markedEnd } : undefined;
   const backLabel = catalogOrigin ? "Назад в каталог" : "К карточке книги";
   const backHref = catalogOrigin ? catalogOrigin.url + "#return-" + catalogOrigin.token : "/books/" + bookId + query;
   const preview = progress?.preview && <div role="group" data-preview aria-label="Место чтения">
@@ -555,8 +570,11 @@ export function Reader({ bookId, title }: { bookId: string; title: string }) {
             <button type="button" aria-label="Снять выделение" onClick={() => setIncoming(undefined)}>×</button>
           </div>}
           <ReaderViewport section={displayed.section} offset={displayed.offset} content={body}
-            initialSize={initialSize} selection={(panel.open && selected === verified) || verified === incoming?.hit ? verified : undefined}
-            onVisible={recordPage} onSizeChange={setInitialSize} preview={preview}
+            initialSize={initialSize} selection={((panel.open && selected === verified) || verified === incoming?.hit ? verified : undefined) ?? bookmarkMark}
+            onVisible={recordPage} onSizeChange={size => { setInitialSize(size);
+              try { if (readerId.current && validFont(size)) localStorage.setItem(fontKey(readerId.current), String(size)); }
+              catch { /* Current tab keeps its size. */ }
+            }} preview={preview}
             onHide={() => { if (panel.open) updatePanel({ ...panel, open: false }); setQuiet(true); }}
             pageHint={displayed.target.pageHint}
             onTurn={(offset, direction, page) => navigate(displayed.section.id, direction, offset, undefined, page)}

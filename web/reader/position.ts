@@ -1,3 +1,5 @@
+import { indexArticle, selectedGlyphRange } from "./pagination.js";
+
 function normalize(text: string) {
   return text.normalize("NFC").replace(/\s+/gu, " ").trim();
 }
@@ -29,25 +31,13 @@ function offsetInPart(part: ReturnType<typeof indexText>[number], rawOffset: num
   return part.start + Math.min(prefix.length, part.normalized.length);
 }
 
-export function bookmarkPosition(content: HTMLElement, plainText: string, fallback: number) {
+export function bookmarkPosition(content: HTMLElement, plainText: string, fallback: number): { offset: number; endOffset?: number } | null {
   const selection = document.getSelection();
   const selected = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0) : null;
   const inSection = selected && content.contains(selected.startContainer) && content.contains(selected.endContainer);
+  if (inSection) return selectedGlyphRange(content, indexArticle(content, plainText));
   const parts = indexText(content);
-  if (!matchesSection(parts, plainText)) {
-    return inSection ? null : { offset: fallback };
-  }
-  if (inSection) {
-    const selectedParts = parts.filter(({ node }) => selected.intersectsNode(node));
-    const first = selectedParts.find(({ node }) => node !== selected.startContainer || selected.startOffset < node.length);
-    const last = selectedParts.at(-1)?.node === selected.endContainer && selected.endOffset === 0
-      ? selectedParts.at(-2) : selectedParts.at(-1);
-    if (first && last) {
-      const offset = offsetInPart(first, selected.startContainer === first.node ? selected.startOffset : 0);
-      const endOffset = offsetInPart(last, selected.endContainer === last.node ? selected.endOffset : last.node.length);
-      if (endOffset > offset) return { offset, endOffset };
-    }
-  }
+  if (!matchesSection(parts, plainText)) return { offset: fallback };
 
   if (content.parentElement?.hasAttribute("data-columns")) return { offset: fallback };
   const top = readingTop();

@@ -84,3 +84,57 @@ export function pageAt(starts: number[], offset: number) {
   }
   return low;
 }
+
+// Some books have inline markup inside a word. Only remove synthetic gaps if
+// the resulting glyph sequence agrees exactly with the imported text.
+export function indexArticle(article: HTMLElement, text: string) {
+  const indexed = indexSection(article, text);
+  if (indexed) return indexed;
+  const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT);
+  const parts: string[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const part = node.textContent?.normalize("NFC").replace(/\s+/gu, " ").trim();
+    if (part) parts.push(part);
+  }
+  const glyphs = indexSection(article, parts.join(" "));
+  if (!glyphs) return null;
+  let offset = 0;
+  let previous: Text | undefined;
+  let end = 0;
+  for (const g of glyphs) {
+    if (text[offset] === " ") offset++;
+    else if (previous === g.node && end !== g.start) return null;
+    const value = g.node.data.slice(g.start, g.end).normalize("NFC");
+    if (!text.startsWith(value, offset)) return null;
+    g.offset = offset;
+    offset += value.length;
+    previous = g.node;
+    end = g.end;
+  }
+  return offset === text.length ? glyphs : null;
+}
+
+// Resolve both ends against the same normalized glyph map used by pagination.
+export function selectedGlyphRange(article: HTMLElement, glyphs: ReturnType<typeof indexArticle>) {
+  const selection = document.getSelection();
+  if (!glyphs?.length || !selection?.rangeCount || selection.isCollapsed) return null;
+  const range = selection.getRangeAt(0);
+  if (!article.contains(range.startContainer) || !article.contains(range.endContainer)) return null;
+  const left = range.cloneRange(), right = range.cloneRange(), probe = document.createRange();
+  left.collapse(true); right.collapse(false);
+  function bound(end: boolean) {
+    let lo = 0, hi = glyphs!.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1, g = glyphs![mid];
+      probe.setStart(g.node, end ? g.start : g.end); probe.collapse(true);
+      const cmp = (end ? right : left).compareBoundaryPoints(Range.START_TO_START, probe);
+      if (end ? cmp > 0 : cmp >= 0) lo = mid + 1; else hi = mid;
+    }
+    return lo;
+  }
+  const i = bound(false), j = bound(true);
+  if (i >= j) return null;
+  const last = glyphs[j - 1];
+  return { offset: glyphs[i].offset,
+    endOffset: last.offset + last.node.data.slice(last.start, last.end).normalize("NFC").length };
+}

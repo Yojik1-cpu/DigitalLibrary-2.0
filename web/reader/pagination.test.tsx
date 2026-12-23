@@ -132,6 +132,12 @@ async function checkPagination() {
   assert(!host.querySelector("[data-passage-line]"), "Old line");
   assert(CSS.highlights.get("passage")?.values().next().value?.toString() === "моря" &&
     content.current!.querySelector("em")?.textContent === "ря", "Inline markup lost");
+  const wrapped = document.createRange();
+  wrapped.selectNodeContents(content.current!.querySelector("em")!);
+  selection.removeAllRanges(); selection.addRange(wrapped);
+  const inlineMark = bookmarkPosition(content.current!, inline.plainText, 0);
+  assert(inlineMark?.offset === 4 && inlineMark.endOffset === 6, "Bookmark in a split inline word");
+  selection.removeAllRanges();
   const single = host.querySelector<HTMLInputElement>('input[type="range"]');
   assert(single?.disabled === true && single.value === "1" && single.max === "1", "Single-page slider must be disabled");
   root.render(<ReaderViewport section={{ ...inline, plainText: "Несовпадение" }} offset={2} content={content}
@@ -207,6 +213,35 @@ async function checkPagination() {
   slider.dispatchEvent(new Event("input", { bubbles: true }));
   await settled();
   assert(label() === "Страница 2 из 5", "Slider missed illustration");
+  // Ordinary navigation provides the old page start, not an explicit search-hit anchor.
+  // Choose a glyph near the end of that page. It must remain visible after reflow.
+  current = 0;
+  render();
+  await settled();
+  const candidates = Array.from(content.current!.querySelectorAll("p")).flatMap(p =>
+    Array.from(p.childNodes).filter((node): node is Text => node.nodeType === Node.TEXT_NODE));
+  const bounds = box.getBoundingClientRect();
+  const chosen = document.createRange();
+  let hit = false;
+  outer: for (const n of candidates) for (let i=0; i<n.length-1; i++) {
+    if (!/\p{L}/u.test(n.data[i])) continue;
+    const r = document.createRange();
+    r.setStart(n, i); r.setEnd(n, i+1);
+    const rect = r.getBoundingClientRect();
+    if (rect.left >= bounds.left && rect.right <= bounds.right+1 && rect.top > bounds.top+bounds.height*.55
+        && rect.bottom < bounds.bottom) { chosen.setStart(n,i); chosen.setEnd(n,i+1); hit=true; break outer; }
+  }
+  assert(hit, "Need a glyph from the lower half of an ordinary page");
+  selection.removeAllRanges(); selection.addRange(chosen);
+  const turnsBefore = turns.length;
+  host.style.width = "230px";
+  await settled();
+  const newBounds = box.getBoundingClientRect(), selectedRect = chosen.getBoundingClientRect();
+  assert(selectedRect.left >= newBounds.left-1 && selectedRect.right <= newBounds.right+1 &&
+    selectedRect.top >= newBounds.top-1 && selectedRect.bottom <= newBounds.bottom+1,
+    "Selected ordinary-page word disappeared on reflow");
+  assert(turns.length === turnsBefore, "Selected range reflow changed reading progress");
+  selection.removeAllRanges();
   root.unmount();
   return results.join("; ");
 }
